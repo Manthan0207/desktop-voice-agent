@@ -9,7 +9,7 @@ import time
 import winsound
 
 from homeboy import config
-from homeboy.llm import get_reply
+from homeboy.llm import stream_reply, warm_up
 from homeboy.phrases import find_wake_word, is_goodbye
 from homeboy.stt import calibrate, listen
 from homeboy.tts import speak
@@ -91,11 +91,13 @@ def have_conversation(history: list[tuple[str, str]], question: str,
             speak(config.FAREWELL.format(wake_word=wake_word))
             return
 
-        # Ask the LLM and say the answer.
+        # Ask the LLM, and say each sentence of the answer as soon as it's ready.
         history.append(("user", question))
-        reply = get_reply(history)
-        history.append(("assistant", reply))
-        speak(reply)
+        sentences_said = []
+        for sentence in stream_reply(history):
+            speak(sentence)
+            sentences_said.append(sentence)
+        history.append(("assistant", " ".join(sentences_said)))
 
         question = ""  # done with this one, listen for the next
 
@@ -108,6 +110,7 @@ def main() -> None:
     history: list[tuple[str, str]] = []  # remembered until you close the program
 
     calibrate()  # measure room noise once, so the first question isn't cut off
+    warm_up()    # load the LLM now, so the first answer is fast
     print(f"Homeboy is running. Say '{wake_word}' to wake me up. Ctrl+C to quit.")
 
     try:

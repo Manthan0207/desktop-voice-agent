@@ -55,9 +55,22 @@ SPEECH_RATE = 185
 
 # ---------- LLM (the brain) ----------
 
+# Which LLM to use:
+#   "ollama"     = runs on your PC. Free, private, no internet needed. (Start the Ollama app first.)
+#   "openrouter" = runs online. Smarter models, but slower and needs a key.
+LLM_PROVIDER = "ollama"
+
+# Ollama settings
+OLLAMA_URL = "http://localhost:11434/v1"
+OLLAMA_MODEL = "qwen2.5:1.5b"
+# How long Ollama keeps the model in memory after the last question.
+# Loading it again takes a few extra seconds, but while loaded it uses about 1.2 GB of RAM.
+OLLAMA_KEEP_ALIVE = "30m"
+
+# OpenRouter settings
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
+OPENROUTER_MODEL = "openrouter/free"
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
-LLM_BASE_URL = "https://openrouter.ai/api/v1"
-LLM_MODEL = "openrouter/free"
 
 # How many past messages the LLM sees. Older ones are left out.
 MAX_HISTORY = 20
