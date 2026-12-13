@@ -11,3 +11,6 @@ wheels/
 
 # Secrets
 .env
+
+# Recordings made by experiments/echo_test.py
+*.wav
