@@ -49,8 +49,12 @@ LANGUAGE = "en-US"
 
 # ---------- Text to speech (talking) ----------
 
-# Words per minute.
-SPEECH_RATE = 185
+# Homeboy uses Microsoft Edge's free online voices (needs internet).
+# Some others to try: "en-US-GuyNeural", "en-US-BrianNeural", "en-IN-PrabhatNeural" (Indian English).
+VOICE = "en-US-AndrewNeural"
+
+# Talking speed: "+0%" is normal, "+20%" faster, "-10%" slower.
+SPEECH_RATE = "+5%"
 
 
 # ---------- LLM (the brain) ----------

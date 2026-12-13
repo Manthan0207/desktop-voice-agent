@@ -1,9 +1,17 @@
-"""Text to speech: read text out loud with your Windows voice. Works offline."""
+"""Text to speech: turn text into sound, using Microsoft Edge's free online voices.
+
+edge-tts gives us the sound as an MP3. We turn that into raw audio (a list of
+sound samples) ourselves, so we can play it in small pieces and stop at any time.
+"""
 import re
 
-import pyttsx3
+import edge_tts
+import miniaudio
+import pyaudio
 
 from homeboy import config
+
+SAMPLE_RATE = 24000  # sound samples per second (the rate edge-tts voices use)
 
 
 def clean_for_speech(text: str) -> str:
@@ -17,21 +25,46 @@ def clean_for_speech(text: str) -> str:
     return text.strip()
 
 
+def text_to_audio(text: str) -> bytes:
+    """Turn text into raw audio: 16-bit mono samples at SAMPLE_RATE.
+
+    Needs internet. Takes about a second for a normal sentence.
+    """
+    # 1. Ask edge-tts for the spoken text. It arrives as MP3, in pieces.
+    mp3 = b""
+    voice = edge_tts.Communicate(text, config.VOICE, rate=config.SPEECH_RATE)
+    for piece in voice.stream_sync():
+        if piece["type"] == "audio":
+            mp3 += piece["data"]
+
+    # 2. Decode the MP3 into raw samples we can play directly.
+    sound = miniaudio.decode(
+        mp3,
+        output_format=miniaudio.SampleFormat.SIGNED16,
+        nchannels=1,
+        sample_rate=SAMPLE_RATE,
+    )
+    return sound.samples.tobytes()
+
+
 def speak(text: str) -> None:
-    """Say the text out loud. Waits until it's done talking."""
+    """Say the text out loud and wait until it's done. Can't be interrupted.
+
+    For speech that can be stopped halfway, use the Speaker in speaker.py.
+    """
     text = clean_for_speech(text)
     if not text:
         return
     print(f"Homeboy: {text}")
+    sound = text_to_audio(text)
 
-    # A fresh engine each time is the most reliable on Windows
-    # (and works when the Streamlit app calls this from different threads).
-    engine = pyttsx3.init()
-    engine.setProperty("rate", config.SPEECH_RATE)
-    engine.say(text)
-    engine.runAndWait()
+    audio = pyaudio.PyAudio()
+    stream = audio.open(format=pyaudio.paInt16, channels=1, rate=SAMPLE_RATE, output=True)
+    stream.write(sound)
+    stream.close()
+    audio.terminate()
 
 
-# Run this file on its own to test your speakers.
+# Run this file on its own to test your speakers and the voice.
 if __name__ == "__main__":
-    speak("Hello, how are you?")
+    speak("Hey, it's Homeboy. How do I sound?")
