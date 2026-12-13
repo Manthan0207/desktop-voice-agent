@@ -2,6 +2,8 @@
 
 An always-on voice assistant for your PC. Say **"homeboy"** and ask anything, e.g. "homeboy, what time is it?"
 
+New here? Read [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) for how Homeboy works, step by step.
+
 ## Run it
 
 ```
@@ -42,6 +44,7 @@ homeboy/
     wakeword.py     Offline wake word detector (Picovoice, unused for now)
 wakewords/          Wake word model files go here
 experiments/        Small test scripts, e.g. the echo cancellation test
+docs/               HOW_IT_WORKS.md: the plain-English guide
 ```
 
 Each file in `homeboy/` can be run on its own to test that one part, for example
