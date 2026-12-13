@@ -1,0 +1,83 @@
+"""All of Homeboy's settings in one place.
+
+Want to change how Homeboy behaves? Start here.
+Secret keys are not written here: they are read from the .env file.
+"""
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Read the keys from .env into environment variables.
+load_dotenv(override=True)
+
+
+# ---------- Wake word ----------
+
+WAKE_WORD = "homeboy"
+
+# Google often writes "homeboy" as "home boy", or hears "homie".
+# This pattern accepts all of them.
+WAKE_WORD_PATTERN = r"\b(home ?boy|homie)\b"
+
+
+# ---------- Conversation ----------
+
+GREETING = "Yo, what's up?"
+FAREWELL = "Later! Just say {wake_word} when you need me."
+DIDNT_HEAR = "Sorry, didn't catch that."
+GIVE_UP = "I'm having trouble hearing you. Wake me up again when you're ready."
+
+# Saying one of these sends Homeboy back to sleep.
+SLEEP_PHRASES = [
+    "go to sleep", "goodbye", "good bye", "bye", "that's all", "thats all",
+    "that is all", "stop listening", "never mind", "nevermind",
+]
+
+# Seconds of silence before Homeboy goes back to sleep.
+IDLE_TIMEOUT = 15
+
+# How many times in a row Homeboy can fail to understand you before it gives up.
+MAX_MISHEARS = 2
+
+
+# ---------- Speech to text (listening) ----------
+
+# Try "en-IN" if Google has trouble with your accent.
+LANGUAGE = "en-US"
+
+
+# ---------- Text to speech (talking) ----------
+
+# Words per minute.
+SPEECH_RATE = 185
+
+
+# ---------- LLM (the brain) ----------
+
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
+LLM_BASE_URL = "https://openrouter.ai/api/v1"
+LLM_MODEL = "openrouter/free"
+
+# How many past messages the LLM sees. Older ones are left out.
+MAX_HISTORY = 20
+
+# Instructions for the LLM. {now} is replaced with the current date and time.
+SYSTEM_PROMPT = """You are Homeboy, a friendly voice assistant running on the user's Windows PC.
+Everything you say is read aloud by a text-to-speech engine, so:
+- Keep answers short: one to three sentences unless the user asks for detail.
+- Speak in plain conversational sentences. No markdown, lists, code blocks, emojis or URLs.
+- Be casual and warm, like a helpful friend.
+- If the request is unclear (speech recognition can mishear), ask a short clarifying question.
+Current date and time: {now}."""
+
+
+# ---------- Offline wake word (Picovoice, unused for now) ----------
+# Picovoice ended its free tier, so this stays off while the key is empty.
+# The plan is to replace it with openWakeWord later.
+
+PICOVOICE_ACCESS_KEY = os.getenv("PICOVOICE_ACCESS_KEY", "")
+PROJECT_FOLDER = Path(__file__).parent.parent
+WAKE_MODEL_PATH = PROJECT_FOLDER / "wakewords" / "homeboy_en_windows.ppn"
+FALLBACK_KEYWORD = "jarvis"  # built-in word, used if the homeboy model file is missing
+WAKE_SENSITIVITY = 0.6       # 0 to 1. Higher wakes up more easily.
