@@ -3,16 +3,19 @@
 How it works:
   1. Sleep: wait until someone says "homeboy".
   2. Wake up: answer questions, one after another.
+     While Homeboy is talking, press any key to interrupt it.
   3. Go back to sleep after silence, or when you say "bye".
 """
+import threading
 import time
 import winsound
 
 from homeboy import config
+from homeboy.interrupt import clear_interrupts, user_interrupted
 from homeboy.llm import stream_reply, warm_up
 from homeboy.phrases import find_wake_word, is_goodbye
+from homeboy.speaker import Speaker
 from homeboy.stt import calibrate, listen
-from homeboy.tts import speak
 
 
 def load_offline_detector():
@@ -52,17 +55,61 @@ def wait_for_wake_word(detector) -> str:
         # They said something, but not to us. Keep sleeping.
 
 
+def answer_out_loud(history: list[tuple[str, str]], speaker: Speaker) -> str:
+    """Ask the LLM and speak its answer while it's still being written.
+
+    The user can interrupt at any time (see interrupt.py). Then Homeboy stops
+    talking and stops writing the answer.
+
+    Returns the answer's text, to save in the conversation history.
+    """
+    sentences = []
+    stopped = False
+    # The lock makes sure "stop" and "say the next sentence" never happen at the same time.
+    # Without it, one last sentence could slip through right after the user interrupted.
+    lock = threading.Lock()
+
+    def write_answer() -> None:
+        # Runs in the background: hand each new sentence to the speaker.
+        for sentence in stream_reply(history):
+            with lock:
+                if stopped:
+                    return
+                sentences.append(sentence)
+                speaker.say(sentence)
+
+    speaker.spoken.clear()  # start tracking what the user actually hears
+    clear_interrupts()      # ignore keys pressed before the answer started
+    writer = threading.Thread(target=write_answer, daemon=True)
+    writer.start()
+
+    # Wait until the answer is fully written and spoken, unless the user interrupts.
+    while writer.is_alive() or speaker.is_busy():
+        if user_interrupted():
+            with lock:
+                stopped = True
+                speaker.stop()
+            print("(interrupted)")
+            # Save only what was actually said out loud, and tell the LLM it
+            # was cut off, so its next answer makes sense.
+            return " ".join(speaker.spoken) + " [the user interrupted me here]"
+        time.sleep(0.05)
+
+    return " ".join(sentences)
+
+
 def have_conversation(history: list[tuple[str, str]], question: str,
-                      wake_word: str, greet: bool) -> None:
+                      speaker: Speaker, wake_word: str, greet: bool) -> None:
     """Answer questions until the user goes quiet or says goodbye.
 
-    history:  the conversation so far. New messages are added to it.
-    question: what they said right after the wake word ("" if nothing).
+    history:   the conversation so far. New messages are added to it.
+    question:  what they said right after the wake word ("" if nothing).
+    speaker:   used to talk.
     wake_word: the word that wakes Homeboy, used in the goodbye message.
-    greet:    say hello first if they only said the wake word.
+    greet:     say hello first if they only said the wake word.
     """
     if greet and not question:
-        speak(config.GREETING)
+        speaker.say_and_wait(config.GREETING)
 
     mishears = 0  # times in a row we couldn't understand them
 
@@ -79,25 +126,21 @@ def have_conversation(history: list[tuple[str, str]], question: str,
             if question == "":  # heard something, but couldn't understand it
                 mishears += 1
                 if mishears >= config.MAX_MISHEARS:
-                    speak(config.GIVE_UP)
+                    speaker.say_and_wait(config.GIVE_UP)
                     return
-                speak(config.DIDNT_HEAR)
+                speaker.say_and_wait(config.DIDNT_HEAR)
                 continue
 
         mishears = 0
         print(f"You: {question}")
 
         if is_goodbye(question):
-            speak(config.FAREWELL.format(wake_word=wake_word))
+            speaker.say_and_wait(config.FAREWELL.format(wake_word=wake_word))
             return
 
-        # Ask the LLM, and say each sentence of the answer as soon as it's ready.
         history.append(("user", question))
-        sentences_said = []
-        for sentence in stream_reply(history):
-            speak(sentence)
-            sentences_said.append(sentence)
-        history.append(("assistant", " ".join(sentences_said)))
+        answer = answer_out_loud(history, speaker)
+        history.append(("assistant", answer))
 
         question = ""  # done with this one, listen for the next
 
@@ -107,6 +150,7 @@ def main() -> None:
     # The built-in fallback word is used until the "homeboy" model exists.
     wake_word = detector.name if detector else config.WAKE_WORD
 
+    speaker = Speaker()
     history: list[tuple[str, str]] = []  # remembered until you close the program
 
     calibrate()  # measure room noise once, so the first question isn't cut off
@@ -119,7 +163,7 @@ def main() -> None:
                 question = wait_for_wake_word(detector)
                 print("(woke up)")
                 # The offline detector already beeped, so no spoken greeting needed.
-                have_conversation(history, question, wake_word, greet=detector is None)
+                have_conversation(history, question, speaker, wake_word, greet=detector is None)
                 print(f"(sleeping, say '{wake_word}' to wake me)")
 
             except KeyboardInterrupt:
