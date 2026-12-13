@@ -41,6 +41,7 @@ homeboy/
     phrases.py      Checks what you said: the wake word? goodbye?
     wakeword.py     Offline wake word detector (Picovoice, unused for now)
 wakewords/          Wake word model files go here
+experiments/        Small test scripts, e.g. the echo cancellation test
 ```
 
 Each file in `homeboy/` can be run on its own to test that one part, for example
@@ -60,6 +61,13 @@ Homeboy starts speaking as soon as the first sentence of the answer is ready,
 and turns the next sentence into audio while the current one plays.
 
 While asleep, Homeboy sends what it hears to Google to spot the word "homeboy".
+
+## Experiments
+
+`uv run python -m experiments.echo_test` checks whether Homeboy could hear you while it's
+talking without hearing itself. It plays Homeboy's voice; stay quiet for 5 seconds, then talk
+over it. Echo cancellation removes Homeboy's own voice from the microphone, and the script
+shows when Homeboy would have stopped to listen to you.
 
 ## Planned: offline wake word
 
