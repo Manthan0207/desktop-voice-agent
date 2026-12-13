@@ -25,8 +25,8 @@ def clean_for_speech(text: str) -> str:
     return text.strip()
 
 
-def text_to_audio(text: str) -> bytes:
-    """Turn text into raw audio: 16-bit mono samples at SAMPLE_RATE.
+def text_to_audio(text: str, sample_rate: int = SAMPLE_RATE) -> bytes:
+    """Turn text into raw audio: 16-bit mono samples, sample_rate samples per second.
 
     Needs internet. Takes about a second for a normal sentence.
     """
@@ -42,7 +42,7 @@ def text_to_audio(text: str) -> bytes:
         mp3,
         output_format=miniaudio.SampleFormat.SIGNED16,
         nchannels=1,
-        sample_rate=SAMPLE_RATE,
+        sample_rate=sample_rate,
     )
     return sound.samples.tobytes()
 
