@@ -21,16 +21,12 @@ import numpy as np
 import pyaudio
 from pywebrtc_audio import EchoCanceller, VoiceDetector
 
+from homeboy.barge_in import FRAME, LOUDER_BY_DB, NEEDED_MS, RATE, SPEECH_CHANCE, loudness_db
 from homeboy.tts import text_to_audio
 
-RATE = 16000        # samples per second (the echo canceller works at 16000)
-FRAME = 160         # we handle the sound in 10 ms pieces (160 samples)
+# RATE, FRAME and the "user is talking" rule come from barge_in.py, so this
+# test checks exactly what the real Homeboy uses.
 QUIET_SECONDS = 5   # stay quiet for this long, then talk
-
-# Rule for "the user is talking" (step 4 will use the same rule):
-LOUDER_BY_DB = 10   # the sound must be this much louder than the room's background noise,
-SPEECH_CHANCE = 0.5 # it must sound like speech (voice detector's guess, 0 to 1),
-NEEDED_MS = 200     # and both must hold for this long in a row.
 
 TEXT = (
     "Hey, it's Homeboy. This is an echo test. For the first few seconds, please stay quiet. "
@@ -38,12 +34,6 @@ TEXT = (
     "I'm checking whether I can still hear you, even though my own voice is coming out of the speakers. "
     "Okay, that's the end of the test."
 )
-
-
-def loudness_db(samples: np.ndarray) -> float:
-    """How loud a piece of sound is, in decibels."""
-    power = np.mean(samples.astype(np.float64) ** 2)
-    return 10 * np.log10(power + 1e-9)
 
 
 def play_and_record(sound: np.ndarray) -> np.ndarray:
