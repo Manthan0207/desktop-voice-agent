@@ -17,7 +17,7 @@ It is built from four parts, like a person:
 | Ears | Turns your speech into text | Google speech recognition (`SpeechRecognition` library) | Online |
 | Brain | Thinks of an answer | `qwen2.5:1.5b` through **Ollama** | On your PC |
 | Mouth | Turns the answer into speech | **edge-tts** (Microsoft Edge voices) | Online |
-| Echo filter | Removes Homeboy's own voice from the mic (being prepared, step 4) | **pywebrtc-audio** (WebRTC echo cancellation) | On your PC |
+| Echo filter | Removes Homeboy's own voice from the mic, so you can talk over it | **pywebrtc-audio** (WebRTC echo cancellation) | On your PC |
 
 ---
 
@@ -101,22 +101,43 @@ Ollama takes about 6 seconds to load the model the first time, but only about
 
 You can cut Homeboy off while it's talking. When that happens:
 
-1. The sound stops at once. The player only plays tiny 0.04 second pieces and
+1. The sound stops at once. The player only plays tiny 10 ms pieces and
    checks for "stop" between them.
 2. The LLM is told to stop writing the rest of the answer.
 3. Anything that was waiting to be said is thrown away.
 4. Only the sentences you actually heard are saved in the conversation, plus a
    note: "the user interrupted me here". So the LLM knows where you cut it off.
-5. Homeboy listens to what you say next.
+5. Homeboy answers what you said while interrupting.
 
-**How you interrupt today:** press any key in Homeboy's terminal window.
+**How you interrupt:** just start talking while Homeboy answers. Pressing any
+key in its terminal window also works, as a backup.
 
-**Step 4 (coming next):** you just start talking. That's harder, because of the
-next problem.
+**How it works inside (`speaker.py` and `barge_in.py`):**
+
+- The player plays **and** records in the same loop, 10 ms at a time, at 16,000
+  samples per second. So it always knows which bit of its own voice the mic
+  was hearing at each moment. When there's nothing to say, it plays silence,
+  so the two stay in step.
+- Every 10 ms of mic sound goes through the echo filter, then through the
+  three checks from section 5 (sounds like speech, clearly louder than the
+  room, for 200 ms in a row).
+- While Homeboy is quiet, it keeps measuring the room's background noise,
+  so "louder than the room" stays right if the room gets noisier.
+- When the checks pass, it stops talking and **keeps recording you** until
+  you've been quiet for 0.8 seconds. It also keeps the half second from just
+  before it noticed you, so your first word isn't cut off. That recording is
+  sent to Google to turn into text, and becomes your next question.
+- If you start with "homeboy, ...", the wake word is removed from the question.
+- Only answers can be interrupted. Short lines like "Yo, what's up?" and the
+  goodbye always play to the end.
+- It costs about 4% of one CPU core, all the time, because the echo filter
+  runs nonstop.
+
+That's harder than it sounds, because of the next problem.
 
 ---
 
-## 5. How Homeboy will ignore its own voice
+## 5. How Homeboy ignores its own voice
 
 ### The problem
 
@@ -203,9 +224,9 @@ the offline wake word model (step 5).
 Homeboy used to crash at startup every time. Two parts were starting the
 audio system at the same moment, from different threads: the speaker and the
 mic calibration. The audio system (PortAudio) can't handle that. The fix: the
-speaker opens its sound output at the very start, on the main thread, before
-its helpers start. Keep this in mind when the mic and speaker run together in
-step 4.
+speaker opens its sound device at the very start, on the main thread, before
+its helpers start. Since step 4 the speaker keeps the mic open all the time
+too, and Google's listening opens it a second time; Windows allows that.
 
 ### Conversation memory
 
@@ -243,8 +264,9 @@ homeboy/
     stt.py              Ears: mic → text (Google)
     llm.py              Brain: streams the answer sentence by sentence
     tts.py              Mouth: text → sound (edge-tts)
-    speaker.py          Plays sound in the background, can stop mid-word
-    interrupt.py        "Did the user interrupt?" (a key press, for now)
+    speaker.py          Plays sound and hears the mic together, can stop mid-word
+    barge_in.py         "Is the user talking over me?" (echo filter + 3 checks)
+    interrupt.py        Backup interrupt: a key press
     phrases.py          "Was that the wake word?" / "Was that goodbye?"
     wakeword.py         Offline wake word (Picovoice, off for now)
 experiments/
@@ -275,8 +297,9 @@ Everything is in `homeboy/config.py`.
 | 1 | Local brain (Ollama) + streaming answers | Done |
 | 2 | Natural voice + speech you can stop (key press) | Done |
 | 3 | Echo cancellation test | Done on my side; your voice test still to do |
-| 4 | Interrupt by just talking (barge-in) | Next |
-| 5 | Offline "homeboy" wake word (openWakeWord) | Later |
+| 4 | Interrupt by just talking (barge-in) | Built; needs your voice test |
+| 5 | Offline "homeboy" wake word (openWakeWord) | Next |
 
-Ideas after that: let Homeboy act on the PC (open apps and websites, search
-the web), and start it automatically with Windows.
+After that: tools, so Homeboy can act on the PC (open apps and websites,
+search the web), and start automatically with Windows. Last of all: a body,
+an animated character that walks around the screen and talks.

@@ -25,7 +25,8 @@ and put `OPENROUTER_API_KEY=...` in a `.env` file.
 - "homeboy" → "Yo, what's up?" → "what's the weather like for a run today?"
 - Or in one go: "homeboy, what's the weather like for a run today?"
 - Keep asking follow-ups without saying the wake word again.
-- While Homeboy is talking, press any key in its terminal window to interrupt it. It stops and listens.
+- While Homeboy is answering, just talk over it to interrupt. It stops and answers what you just said.
+  (Pressing any key in its terminal window also works.)
 - It goes back to sleep after 15 seconds of silence, or when you say "bye", "go to sleep" or "that's all".
 
 ## Project layout
@@ -37,8 +38,9 @@ homeboy/
     config.py       All settings: wake word, timeouts, voice speed, LLM model, prompt
     stt.py          Speech to text: listens on the mic (Google)
     tts.py          Text to speech: turns text into audio (Microsoft Edge voices, online)
-    speaker.py      Plays speech in the background, and can stop mid-word
-    interrupt.py    Notices when you interrupt Homeboy (for now: a key press)
+    speaker.py      Plays speech in the background, hears the mic at the same time, can stop mid-word
+    barge_in.py     Notices you talking over Homeboy (removes its own voice from the mic first)
+    interrupt.py    Backup interrupt: a key press
     llm.py          The brain: streams the LLM's answer sentence by sentence (Ollama or OpenRouter)
     phrases.py      Checks what you said: the wake word? goodbye?
     wakeword.py     Offline wake word detector (Picovoice, unused for now)
