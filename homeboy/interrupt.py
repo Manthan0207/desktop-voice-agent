@@ -1,8 +1,8 @@
 """Has the user interrupted Homeboy while it was talking?
 
-For now: pressing any key in Homeboy's terminal window counts as an interruption.
-Later (step 4) this will be replaced by noticing that you started talking,
-and the rest of Homeboy won't need to change.
+Pressing any key in Homeboy's terminal window counts as an interruption.
+This is the backup way. Normally you just talk over Homeboy, and the
+speaker notices that by itself (see speaker.py and barge_in.py).
 """
 import msvcrt  # Windows-only module for reading key presses in the terminal
 

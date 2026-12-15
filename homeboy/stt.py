@@ -37,6 +37,11 @@ def listen(wait_seconds: float | None = 5, max_seconds: float | None = 10) -> st
     except sr.WaitTimeoutError:
         return None  # nobody spoke
 
+    return to_text(audio)
+
+
+def to_text(audio: sr.AudioData) -> str:
+    """Turn recorded speech into text. Returns "" if it couldn't make out the words."""
     try:
         return recognizer.recognize_google(audio, language=config.LANGUAGE)
     except sr.UnknownValueError:
@@ -44,6 +49,11 @@ def listen(wait_seconds: float | None = 5, max_seconds: float | None = 10) -> st
     except sr.RequestError as error:
         print(f"[stt] Google speech service error: {error}")
         return ""
+
+
+def transcribe(samples: bytes, sample_rate: int) -> str:
+    """Turn raw recorded audio (16-bit mono) into text. Returns "" if it couldn't."""
+    return to_text(sr.AudioData(samples, sample_rate, 2))  # 2 = bytes per sample
 
 
 # Run this file on its own to test your microphone.

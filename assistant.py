@@ -3,7 +3,8 @@
 How it works:
   1. Sleep: wait until someone says "homeboy".
   2. Wake up: answer questions, one after another.
-     While Homeboy is talking, press any key to interrupt it.
+     While Homeboy is answering, just start talking to interrupt it
+     (or press any key in this window).
   3. Go back to sleep after silence, or when you say "bye".
 """
 import threading
@@ -14,8 +15,9 @@ from homeboy import config
 from homeboy.interrupt import clear_interrupts, user_interrupted
 from homeboy.llm import stream_reply, warm_up
 from homeboy.phrases import find_wake_word, is_goodbye
+from homeboy.barge_in import RATE
 from homeboy.speaker import Speaker
-from homeboy.stt import calibrate, listen
+from homeboy.stt import calibrate, listen, transcribe
 
 
 def load_offline_detector():
@@ -55,13 +57,16 @@ def wait_for_wake_word(detector) -> str:
         # They said something, but not to us. Keep sleeping.
 
 
-def answer_out_loud(history: list[tuple[str, str]], speaker: Speaker) -> str:
+def answer_out_loud(history: list[tuple[str, str]], speaker: Speaker) -> tuple[str, str]:
     """Ask the LLM and speak its answer while it's still being written.
 
-    The user can interrupt at any time (see interrupt.py). Then Homeboy stops
-    talking and stops writing the answer.
+    The user can interrupt at any time, by talking over Homeboy or pressing a key.
+    Then Homeboy stops talking and stops writing the answer.
 
-    Returns the answer's text, to save in the conversation history.
+    Returns two things:
+        the answer's text, to save in the conversation history,
+        what the user said when they interrupted ("" if they didn't, or we
+        couldn't make it out).
     """
     sentences = []
     stopped = False
@@ -76,26 +81,42 @@ def answer_out_loud(history: list[tuple[str, str]], speaker: Speaker) -> str:
                 if stopped:
                     return
                 sentences.append(sentence)
-                speaker.say(sentence)
+                speaker.say(sentence, can_interrupt=True)
 
-    speaker.spoken.clear()  # start tracking what the user actually hears
-    clear_interrupts()      # ignore keys pressed before the answer started
+    speaker.spoken.clear()           # start tracking what the user actually hears
+    speaker.forget_interruptions()   # ignore anything from before this answer
+    clear_interrupts()               # ignore keys pressed before the answer started
     writer = threading.Thread(target=write_answer, daemon=True)
     writer.start()
 
     # Wait until the answer is fully written and spoken, unless the user interrupts.
     while writer.is_alive() or speaker.is_busy():
-        if user_interrupted():
+        by_voice = speaker.interrupted.is_set()
+        if by_voice or user_interrupted():
             with lock:
                 stopped = True
                 speaker.stop()
             print("(interrupted)")
             # Save only what was actually said out loud, and tell the LLM it
             # was cut off, so its next answer makes sense.
-            return " ".join(speaker.spoken) + " [the user interrupted me here]"
+            answer = " ".join(speaker.spoken) + " [the user interrupted me here]"
+            question = what_they_said(speaker) if by_voice else ""
+            return answer, question
         time.sleep(0.05)
 
-    return " ".join(sentences)
+    return " ".join(sentences), ""
+
+
+def what_they_said(speaker: Speaker) -> str:
+    """After the user talked over Homeboy: turn their words into text."""
+    audio = speaker.get_interruption()  # waits until they finish talking
+    if audio is None:
+        return ""
+    said = transcribe(audio, RATE)
+
+    # If they said "homeboy, ..." to interrupt, keep only the part after it.
+    after_wake_word = find_wake_word(said)
+    return after_wake_word if after_wake_word is not None else said
 
 
 def have_conversation(history: list[tuple[str, str]], question: str,
@@ -139,10 +160,9 @@ def have_conversation(history: list[tuple[str, str]], question: str,
             return
 
         history.append(("user", question))
-        answer = answer_out_loud(history, speaker)
+        answer, question = answer_out_loud(history, speaker)
         history.append(("assistant", answer))
-
-        question = ""  # done with this one, listen for the next
+        # question is now what they said while interrupting, or "" to listen for the next one.
 
 
 def main() -> None:
