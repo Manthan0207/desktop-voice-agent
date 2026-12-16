@@ -1,23 +1,36 @@
-"""Homeboy voice assistant. Run with:  uv run assistant.py
+"""Homeboy voice assistant. Run with:
+
+    uv run assistant.py          talk to it
+    uv run assistant.py --type   type instead of talking (it still answers out loud)
 
 How it works:
   1. Sleep: wait until someone says "homeboy".
   2. Wake up: answer questions, one after another.
+     Commands like "open Spotify" or "set a timer for 5 minutes" are done by
+     tools (see router.py). Everything else is answered by the LLM.
      While Homeboy is answering, just start talking to interrupt it
      (or press any key in this window).
   3. Go back to sleep after silence, or when you say "bye".
 """
+import argparse
+import logging
+import queue
 import threading
 import time
 import winsound
 
 from homeboy import config
+from homeboy.barge_in import RATE
 from homeboy.interrupt import clear_interrupts, user_interrupted
 from homeboy.llm import stream_reply, warm_up
-from homeboy.phrases import find_wake_word, is_goodbye
-from homeboy.barge_in import RATE
+from homeboy.phrases import find_wake_word, is_goodbye, is_yes
+from homeboy.router import Command, tidy, understand
 from homeboy.speaker import Speaker
 from homeboy.stt import calibrate, listen, transcribe
+from homeboy.tools import TOOLS, apps, reminders
+from homeboy.tools.base import Result
+
+log = logging.getLogger("homeboy")
 
 
 def load_offline_detector():
@@ -57,8 +70,77 @@ def wait_for_wake_word(detector) -> str:
         # They said something, but not to us. Keep sleeping.
 
 
-def answer_out_loud(history: list[tuple[str, str]], speaker: Speaker) -> tuple[str, str]:
+class ReminderBell:
+    """Says reminders out loud, but only at moments when that's safe.
+
+    Reminders come due on a background thread. Saying them right away could go
+    wrong: in the middle of an answer they'd get mixed into it (and lost if you
+    interrupt), and while Homeboy listens for your question it would hear
+    itself and answer its own reminder. So they wait in a queue, and are said:
+      - right away, while Homeboy is asleep or waiting for you to type, or
+      - in a conversation, just before Homeboy listens again.
+    """
+
+    def __init__(self, speaker: Speaker) -> None:
+        self.speaker = speaker
+        self.waiting = queue.Queue()
+        self.safe_now = threading.Event()  # set while it's fine to speak at once
+        self.lock = threading.Lock()        # one ring at a time
+
+    def on_due(self, text: str) -> None:
+        """Called by reminders.py (on its own thread) when a reminder is due."""
+        self.waiting.put(text)
+        if self.safe_now.is_set():
+            self.ring(only_if_safe=True)
+
+    def ring(self, only_if_safe: bool = False) -> None:
+        """Say every reminder that's waiting, with a beep first so it gets attention.
+
+        only_if_safe: check again, once we have the lock, that it's still safe.
+        (Homeboy may have started listening in the moment in between.)
+        """
+        with self.lock:
+            if only_if_safe and not self.safe_now.is_set():
+                return  # they stay waiting, and are said before the next listen
+            while not self.waiting.empty():
+                text = self.waiting.get()
+                winsound.Beep(988, 150)
+                winsound.Beep(1319, 200)
+                self.speaker.say_and_wait(text)
+
+    def quiet_from_now(self) -> None:
+        """Homeboy is about to listen or answer: no more ringing at once.
+
+        Waits for a reminder that's being said right now to finish first.
+        """
+        self.safe_now.clear()
+        with self.lock:
+            pass
+
+
+def hear_by_voice(wait_seconds: float | None = 5, max_seconds: float | None = 10) -> str | None:
+    """Listen for what the user says next (see stt.listen for what it returns)."""
+    print("(listening...)")
+    return listen(wait_seconds=wait_seconds, max_seconds=max_seconds)
+
+
+def hear_by_typing(wait_seconds=None, max_seconds=None) -> str:
+    """Typing mode: read what the user types instead. Waits as long as needed."""
+    while True:
+        try:
+            typed = input("> ").strip()
+        except EOFError:  # the input was closed: treat it like Ctrl+C
+            raise KeyboardInterrupt
+        if typed:
+            return typed
+
+
+def answer_out_loud(history: list[tuple[str, str]], speaker: Speaker,
+                    facts: str = "") -> tuple[str, str]:
     """Ask the LLM and speak its answer while it's still being written.
+
+    facts: information a tool looked up (weather, search results) for the LLM
+           to answer from. "" for a normal question.
 
     The user can interrupt at any time, by talking over Homeboy or pressing a key.
     Then Homeboy stops talking and stops writing the answer.
@@ -76,7 +158,7 @@ def answer_out_loud(history: list[tuple[str, str]], speaker: Speaker) -> tuple[s
 
     def write_answer() -> None:
         # Runs in the background: hand each new sentence to the speaker.
-        for sentence in stream_reply(history):
+        for sentence in stream_reply(history, facts):
             with lock:
                 if stopped:
                     return
@@ -119,8 +201,73 @@ def what_they_said(speaker: Speaker) -> str:
     return after_wake_word if after_wake_word is not None else said
 
 
-def have_conversation(history: list[tuple[str, str]], question: str,
-                      speaker: Speaker, wake_word: str, greet: bool) -> None:
+def run_tool(name: str, details: dict) -> Result:
+    """Run a tool. If it fails, say sorry instead of crashing."""
+    try:
+        return TOOLS[name].run(**details)
+    except Exception as error:
+        log.exception("tool %s failed", name)
+        print(f"[tool] {name} failed: {error}")
+        return Result(say="Sorry, that didn't work.")
+
+
+def answer_the_question(command: Command, reply: str) -> Result:
+    """Run the tool again with the user's answer added: "remind me to call mom" + "in 10 minutes".
+
+    People often answer with just "10 minutes" or "5 pm", so if that alone
+    doesn't work, try it as "in 10 minutes" and then as "at 5 pm".
+    """
+    for joining_word in ("", "in ", "at "):
+        details = dict(command.details, text=f"{command.details['text']} {joining_word}{reply}")
+        result = run_tool(command.tool, details)
+        if not result.needs_answer:
+            return result
+    return Result(say="Sorry, I still didn't get that. Let's try again later.")
+
+
+def use_tool(command: Command, history: list[tuple[str, str]], speaker: Speaker,
+             hear) -> tuple[str, str] | None:
+    """Do what the router picked, and say how it went.
+
+    Returns the same as answer_out_loud: (answer, what they said if they interrupted).
+    Returns None if Homeboy wasn't sure what they meant and they said no when
+    asked. Then the LLM should answer instead.
+    """
+    tool = TOOLS[command.tool]
+
+    # Ask first if the router was only guessing, or if the tool is risky.
+    if command.unsure or tool.ask_first:
+        action = tool.description.format(**command.details)
+        speaker.say_and_wait(action[0].upper() + action[1:] + "?")  # "Play it cool on YouTube?"
+        reply = hear(wait_seconds=6, max_seconds=5)
+        if not is_yes(reply):
+            log.info("user said no to: %s", action)
+            if command.unsure:
+                return None  # we guessed wrong: let the LLM answer what they said
+            speaker.say_and_wait("Okay, I won't.")
+            return "Okay, I won't.", ""
+
+    if tool.looks_up:
+        speaker.say("One sec.")  # said while the tool goes online
+
+    result = run_tool(command.tool, command.details)
+
+    # The tool needs one more thing ("When should I remind you?"): ask, then try again.
+    if result.needs_answer:
+        speaker.say_and_wait(result.say)
+        reply = hear(wait_seconds=8, max_seconds=8)
+        if not reply:
+            return result.say, ""
+        result = answer_the_question(command, tidy(reply))
+
+    if result.facts:
+        return answer_out_loud(history, speaker, facts=result.facts)
+    speaker.say_and_wait(result.say)
+    return result.say, ""
+
+
+def have_conversation(history: list[tuple[str, str]], question: str, speaker: Speaker,
+                      wake_word: str, greet: bool, hear=hear_by_voice, typed: bool = False) -> None:
     """Answer questions until the user goes quiet or says goodbye.
 
     history:   the conversation so far. New messages are added to it.
@@ -128,6 +275,8 @@ def have_conversation(history: list[tuple[str, str]], question: str,
     speaker:   used to talk.
     wake_word: the word that wakes Homeboy, used in the goodbye message.
     greet:     say hello first if they only said the wake word.
+    hear:      how to get the user's next words: by voice, or typed.
+    typed:     True in typing mode (what you typed is already on the screen).
     """
     if greet and not question:
         speaker.say_and_wait(config.GREETING)
@@ -137,8 +286,7 @@ def have_conversation(history: list[tuple[str, str]], question: str,
     while True:
         # Listen for the next question (unless we already have one).
         if not question:
-            print("(listening...)")
-            question = listen(wait_seconds=config.IDLE_TIMEOUT, max_seconds=15)
+            question = hear(wait_seconds=config.IDLE_TIMEOUT, max_seconds=15)
 
             if question is None:  # silence
                 print("(no one is talking, going to sleep)")
@@ -153,37 +301,88 @@ def have_conversation(history: list[tuple[str, str]], question: str,
                 continue
 
         mishears = 0
-        print(f"You: {question}")
+        if not typed:
+            print(f"You: {question}")
 
         if is_goodbye(question):
             speaker.say_and_wait(config.FAREWELL.format(wake_word=wake_word))
             return
 
         history.append(("user", question))
-        answer, question = answer_out_loud(history, speaker)
+
+        # A command for a tool ("open spotify")? Otherwise the LLM answers.
+        command = understand(question)
+        outcome = use_tool(command, history, speaker, hear) if command else None
+        if outcome is None:
+            outcome = answer_out_loud(history, speaker)
+
+        answer, question = outcome
         history.append(("assistant", answer))
         # question is now what they said while interrupting, or "" to listen for the next one.
 
 
 def main() -> None:
-    detector = load_offline_detector()
+    parser = argparse.ArgumentParser(description="Homeboy voice assistant")
+    parser.add_argument("--type", action="store_true", help="type instead of talking")
+    typing = parser.parse_args().type
+
+    # Write what Homeboy does (commands, tools, errors) to homeboy.log.
+    logging.basicConfig(filename=config.LOG_FILE, encoding="utf-8", level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s")
+    for noisy in ("httpx", "httpx2"):  # skip a line for every web request the LLM makes
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+    detector = None if typing else load_offline_detector()
     # The built-in fallback word is used until the "homeboy" model exists.
     wake_word = detector.name if detector else config.WAKE_WORD
 
     speaker = Speaker()
     history: list[tuple[str, str]] = []  # remembered until you close the program
 
+    bell = ReminderBell(speaker)
+    reminders.on_due = bell.on_due
+
+    def hear_voice(wait_seconds=5, max_seconds=10):
+        bell.ring()  # first say any reminders that came due
+        return hear_by_voice(wait_seconds, max_seconds)
+
+    def hear_typed(wait_seconds=None, max_seconds=None):
+        bell.ring()
+        bell.safe_now.set()  # while you type, a reminder can be said right away
+        try:
+            return hear_by_typing()
+        finally:
+            bell.quiet_from_now()
+
+    apps.start_loading_app_list()  # in the background, so "open X" is ready
     calibrate()  # measure room noise once, so the first question isn't cut off
     warm_up()    # load the LLM now, so the first answer is fast
-    print(f"Homeboy is running. Say '{wake_word}' to wake me up. Ctrl+C to quit.")
+
+    if typing:
+        print("Homeboy is running in typing mode. Type a question, Ctrl+C to quit.")
+    else:
+        print(f"Homeboy is running. Say '{wake_word}' to wake me up. Ctrl+C to quit.")
 
     try:
         while True:
             try:
-                question = wait_for_wake_word(detector)
+                if typing:
+                    # No wake word needed: every line you type is for Homeboy.
+                    have_conversation(history, "", speaker, wake_word, greet=False,
+                                      hear=hear_typed, typed=True)
+                    continue
+
+                # While asleep, reminders can be said right away.
+                bell.ring()
+                bell.safe_now.set()
+                try:
+                    question = wait_for_wake_word(detector)
+                finally:
+                    bell.quiet_from_now()
                 print("(woke up)")
                 # The offline detector already beeped, so no spoken greeting needed.
-                have_conversation(history, question, speaker, wake_word, greet=detector is None)
+                have_conversation(history, question, speaker, wake_word,
+                                  greet=detector is None, hear=hear_voice)
                 print(f"(sleeping, say '{wake_word}' to wake me)")
 
             except KeyboardInterrupt:
@@ -192,6 +391,7 @@ def main() -> None:
             except Exception as error:
                 # A mic or internet hiccup shouldn't kill Homeboy. Log it and keep going.
                 print(f"[error] {error}")
+                log.exception("error in the main loop")
                 time.sleep(2)
     finally:
         if detector is not None:
