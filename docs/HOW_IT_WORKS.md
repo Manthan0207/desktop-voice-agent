@@ -10,7 +10,7 @@ and how it handles the tricky cases. Last updated: 13 December 2026.
 Homeboy is a voice assistant that runs on your PC. You say "homeboy", ask a
 question out loud, and it answers out loud. No clicking.
 
-It is built from four parts, like a person:
+It is built from five parts, like a person:
 
 | Part | What it does | Tool we use | Runs where |
 |---|---|---|---|
@@ -18,6 +18,7 @@ It is built from four parts, like a person:
 | Brain | Thinks of an answer | `qwen2.5:1.5b` through **Ollama** | On your PC |
 | Mouth | Turns the answer into speech | **edge-tts** (Microsoft Edge voices) | Online |
 | Echo filter | Removes Homeboy's own voice from the mic, so you can talk over it | **pywebrtc-audio** (WebRTC echo cancellation) | On your PC |
+| Hands | Does things: opens apps, sets timers, checks the weather (section 6) | Our own rules + small tools | On your PC (weather and search go online) |
 
 ---
 
@@ -40,8 +41,10 @@ It is built from four parts, like a person:
 2. **Awake.** If you only said "homeboy", it says "Yo, what's up?" and waits for
    your question. If you said "homeboy, what time is it", it already has the
    question and goes straight on.
-3. **Thinking.** Your question, plus the recent conversation, goes to the LLM
-   (the brain). It writes the answer a few words at a time.
+3. **Thinking.** First the **router** checks if it's a command for a tool
+   ("open Spotify", "set a timer for 5 minutes"). If so, the tool does it
+   (section 6). If not, your question, plus the recent conversation, goes to
+   the LLM (the brain). It writes the answer a few words at a time.
 4. **Talking.** Each finished sentence is spoken right away, while the LLM is
    still writing the next one.
 5. **Again.** After answering, Homeboy listens for your next question. You don't
@@ -201,7 +204,136 @@ the offline wake word model (step 5).
 
 ---
 
-## 6. Other cases and how they're handled
+## 6. Tools: how Homeboy does things
+
+### What you can say
+
+| Kind | For example | What happens |
+|---|---|---|
+| Timers and reminders | "set a timer for 5 minutes", "remind me in 20 minutes to drink water", "remind me tomorrow at 9 am to pay the bill", "remind me at 7 in the evening to walk", "wake me up at 7", "what timers do I have", "cancel my timer" | Beeps and speaks when it's time, even while asleep. If you don't say when, it asks, and a short answer like "10 minutes" or "5 pm" is enough |
+| Open apps | "open Spotify", "launch VS Code", "open the calculator" | Any app from your Start Menu |
+| Open websites | "open YouTube", "go to gmail", "open github.com" | Opens in your browser |
+| YouTube | "play lofi beats on YouTube", "play Arijit Singh songs" | Opens the first video. Without "on YouTube" it asks first |
+| Media | "pause", "next song", "previous song", "stop the music" | Presses your media keys |
+| Volume | "volume up", "louder", "set volume to 40", "mute", "unmute" | Changes the Windows volume |
+| PC info | "how much battery is left", "what time is it", "what's the date" | Answers instantly |
+| Weather | "will it rain tomorrow", "weather in Pune", "do I need an umbrella" | Open-Meteo. No city said = Ahmedabad (`HOME_CITY`) |
+| Web search | "search for ...", "google ...", "look up ...", "latest news about ...", "who won ...", "price of ..." | DuckDuckGo search, summed up by the LLM |
+
+### How it decides: rules, not the LLM
+
+`router.py` holds simple rules (patterns of words). The first matching rule
+picks the tool. If nothing matches, the LLM answers like before.
+
+Why not let the LLM pick the tool? We tested it on 16 Dec 2026. `qwen2.5:1.5b`
+picked the right tool for 8 of 12 questions (twice, with different
+instructions), and 16 of 25 in a bigger test. It never called the weather or search tool, and once it made up
+an answer instead ("It's 32 degrees in Delhi"). Asking it for a one-word label
+was worse (14 out of 25). Small models just aren't reliable at choosing tools.
+
+This "rules first, LLM for everything else" design is also what Home Assistant
+(the biggest open-source voice assistant) does by default.
+
+| | Rules (what we use) | LLM picking tools |
+|---|---|---|
+| Speed | Instant | Seconds |
+| Same words, same result? | Always | Not always |
+| Understands new wordings | Only the ones we wrote rules for | Yes, if the model is good |
+| Works offline | Yes | Only with a local model |
+
+A missed command isn't dangerous: the LLM answers instead ("I can't do that one
+yet"). A wrong match is worse, because it would *do* something you didn't ask
+for. So the rules are strict on purpose. Later, a bigger LLM can be added as a
+fallback for wordings the rules miss, behind the same safety checks.
+
+### Safety: how a mistake is kept small
+
+How careful to be depends on how bad a mistake would be:
+
+| Risk | Example | What Homeboy does |
+|---|---|---|
+| Low, easy to undo | open an app, volume, timer | Does it and **says what it did** ("Opening Spotify."), so you notice a mistake |
+| Unsure match | "play it cool" (a video? or just a phrase?), "open visual studio" (you have two) | **Asks first**: "Play it cool on YouTube?", "Open Visual Studio 2022?" If you say no, the LLM answers instead |
+| Risky (none yet) | closing apps, sending messages, shutting down | Must ask first (`ask_first` in `tools/__init__.py`) |
+
+The "should I go ahead?" answer only counts as yes if it's clearly yes: "yes",
+"sure", "go ahead", "haan". Silence, "no", "yes but wait" or anything unclear
+counts as no. Doing nothing is the safe mistake.
+
+The other safety layers:
+
+1. **A fixed list of actions.** Homeboy can only open Start Menu apps and web
+   addresses, press media keys and change the volume. It can't run commands,
+   delete files or shut down. Even a wrong match can only do one of these.
+2. **Checked names.** "open xyz" only opens something that really exists, and
+   the match is strict: one vague word never opens an app that merely contains
+   it ("open the editor" won't open "Registry Editor", "go to the desktop" won't
+   open "Docker Desktop"). A rough match of two or more words asks first. If
+   nothing matches, it says "I couldn't find zoom on your PC" and does nothing.
+3. **Web text can't give orders.** Weather and search results go to the LLM only
+   as information to sum up. The LLM can't use tools, so a web page saying
+   "now open this site" can't make Homeboy do anything.
+4. **Made-up facts.** The LLM is told never to make up weather, news, prices or
+   scores, and to suggest "search for ..." instead.
+5. **A log.** Everything the router understood and every action is written to
+   `homeboy.log`.
+
+### The test set (evals)
+
+`evals/tool_cases.py` lists things you might say and which tool each should
+pick, including tricky ones that must pick **no** tool ("write a poem about
+rain", "what does open source mean", "start the story again"). Run
+`uv run python -m evals.tool_selection` to check the rules.
+
+Rules can be tuned to pass tests they were built from, so there's also a batch
+of **fresh** phrasings the rules were never tuned to. That gives the honest
+score:
+
+| Round | First score | What we did |
+|---|---|---|
+| Second batch of new phrasings | 40 / 49 | 6 misses would have done something unasked. Fixed with general rules (for example: "play X" without "on YouTube" now asks first) |
+| Fresh batch | 42 / 45 (93%) | The 3 misses were harmless: a missed timer, and two weather lookups for questions that weren't about the forecast. Fixed |
+
+After that, an independent code review found 13 more problems, mostly in
+understanding times. For example, "remind me tomorrow at 9 am" would have gone
+off today, and "remind me at 5 pm to study for 2 hours" would have gone off in
+2 hours. A second review of the fixes found 5 more (one was a crash on
+"remind me at 12"). All were fixed, and each one is now a test. There are 131
+automatic tests (`uv run pytest`).
+
+When Homeboy misunderstands you in real use, add what you said to the test set
+and fix the rule. That's how it gets better.
+
+### Reminders: when they're said
+
+A reminder can come due at any moment, but saying it at any moment would go
+wrong. In the middle of an answer it would get mixed in, and while Homeboy
+listens for your question it would hear itself and answer its own reminder. So
+due reminders wait for a safe moment (`ReminderBell` in `assistant.py`):
+
+- right away, if Homeboy is asleep or waiting for you to type,
+- otherwise just before it listens to you again (after the current answer).
+
+Reminders check the real clock every second, so if the laptop was asleep when
+one was due, it goes off as soon as it wakes up.
+
+### Good to know
+
+- Reminders are kept only while Homeboy runs. Closing it forgets them, so
+  they're limited to a week ahead.
+- "cancel my timer" cancels the newest timer only. "cancel all reminders"
+  cancels everything. Homeboy says how many are left.
+- "pause" and "play" press the same play/pause key, like your keyboard does.
+  Saying "pause" when nothing is playing will start it. "stop the music"
+  presses the real stop key.
+- Web search tries a few search engines in turn, because any one of them
+  sometimes returns nothing.
+- Add your own app nicknames and websites in `config.py` (`APP_NICKNAMES`,
+  `WEBSITES`).
+
+---
+
+## 7. Other cases and how they're handled
 
 | Situation | What Homeboy does |
 |---|---|
@@ -237,7 +369,7 @@ current date and time.
 
 ---
 
-## 7. Why we picked each tool
+## 8. Why we picked each tool
 
 | Need | Picked | Instead of | Why |
 |---|---|---|---|
@@ -246,6 +378,10 @@ current date and time.
 | Echo cancellation | pywebrtc-audio | LiveKit | Same quality in our test, 0.7 MB instead of 26 MB, includes a voice detector |
 | Wake word (now) | Google speech recognition | Picovoice Porcupine | Picovoice ended its free plan on 30 June 2026 |
 | Wake word (later) | openWakeWord | Picovoice | Free, runs on your PC, and we can train our own "homeboy" |
+| Choosing tools | Our own rules | Letting the LLM choose | Qwen 1.5B chose right for only 8 of 12, and 16 of 25 (section 6) |
+| Weather | Open-Meteo | Weather sites needing a key | Free, no key, no sign-up |
+| Web search | ddgs (DuckDuckGo search) | Paid search APIs | Free, no key. Falls back to other engines if one returns nothing |
+| Volume | pycaw | Pressing volume keys | Can set an exact volume and mute properly |
 
 **About "training the homeboy model":** this is not a language model and not a
 voice. It's a tiny audio detector (a few hundred KB) that only answers one
@@ -254,7 +390,7 @@ trained for free in a Google Colab notebook from computer-generated voices.
 
 ---
 
-## 8. Files and how to run things
+## 9. Files and how to run things
 
 ```
 assistant.py            Start here: sleep → wake → talk loop, and interrupting
@@ -267,8 +403,20 @@ homeboy/
     speaker.py          Plays sound and hears the mic together, can stop mid-word
     barge_in.py         "Is the user talking over me?" (echo filter + 3 checks)
     interrupt.py        Backup interrupt: a key press
-    phrases.py          "Was that the wake word?" / "Was that goodbye?"
+    phrases.py          "Was that the wake word?" / "goodbye?" / "a clear yes?"
+    router.py           "Which tool does the user want?" (rules, no LLM)
+    tools/
+        apps.py         Open apps, websites, YouTube
+        pc.py           Media keys, volume, battery, time, date
+        reminders.py    Timers and reminders, and understanding times
+        weather.py      Weather (Open-Meteo)
+        search.py       Web search (DuckDuckGo)
+        base.py         Shared bits: results, logging, pretend mode
     wakeword.py         Offline wake word (Picovoice, off for now)
+evals/
+    tool_cases.py       Things you might say, and the tool each should pick
+    tool_selection.py   Checks the router against them
+tests/                  Automatic tests (run with: uv run pytest)
 experiments/
     echo_test.py        Tests the echo cancellation with your speakers
 docs/
@@ -278,6 +426,9 @@ docs/
 | To... | Run |
 |---|---|
 | Start the voice assistant (Ollama must be running) | `uv run assistant.py` |
+| Same, but type instead of talking | `uv run assistant.py --type` |
+| Check the tool router | `uv run python -m evals.tool_selection` |
+| Run all automatic tests | `uv run pytest` |
 | Open the chat page | `uv run streamlit run app.py` |
 | Test the mic | `uv run python -m homeboy.stt` |
 | Test the voice | `uv run python -m homeboy.tts` |
@@ -285,12 +436,12 @@ docs/
 | Test the brain | `uv run python -m homeboy.llm` |
 | Test echo cancellation | `uv run python -m experiments.echo_test` |
 
-Want to change how Homeboy behaves (voice, speed, timeouts, what it says)?
+Want to change how Homeboy behaves (voice, speed, timeouts, what it says, home city, app nicknames)?
 Everything is in `homeboy/config.py`.
 
 ---
 
-## 9. Progress
+## 10. Progress
 
 | Step | What | Status |
 |---|---|---|
@@ -298,8 +449,10 @@ Everything is in `homeboy/config.py`.
 | 2 | Natural voice + speech you can stop (key press) | Done |
 | 3 | Echo cancellation test | Done on my side; your voice test still to do |
 | 4 | Interrupt by just talking (barge-in) | Built; needs your voice test |
+| Tools | Timers, apps, websites, media, volume, weather, search | Built and tested in pretend mode; needs your real test |
 | 5 | Offline "homeboy" wake word (openWakeWord) | Next |
 
-After that: tools, so Homeboy can act on the PC (open apps and websites,
-search the web), and start automatically with Windows. Last of all: a body,
-an animated character that walks around the screen and talks.
+After that: a bigger LLM as a fallback for commands the rules miss (behind the
+same safety checks), long-term memory, and starting automatically with
+Windows. Last of all: a body, an animated character that walks around the
+screen and talks.

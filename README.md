@@ -8,6 +8,7 @@ New here? Read [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) for how Homeboy work
 
 ```
 uv run assistant.py               # the voice assistant (always listening)
+uv run assistant.py --type        # same, but you type instead of talking
 uv run streamlit run app.py       # chat page in the browser (click to talk, or type)
 ```
 
@@ -29,6 +30,18 @@ and put `OPENROUTER_API_KEY=...` in a `.env` file.
   (Pressing any key in its terminal window also works.)
 - It goes back to sleep after 15 seconds of silence, or when you say "bye", "go to sleep" or "that's all".
 
+It can also do things:
+
+- "set a timer for 5 minutes", "remind me at 5:30 pm to call mom", "what timers do I have"
+- "open Spotify", "open YouTube", "play lofi beats on YouTube"
+- "pause", "next song", "volume up", "set volume to 40", "mute"
+- "how much battery is left", "what time is it"
+- "will it rain tomorrow", "weather in Pune" (no city = `HOME_CITY` in config)
+- "search for ...", "latest news about ...", "who won ..."
+
+Commands are picked by simple rules, not the LLM (small models choose tools badly).
+See [section 6 of the guide](docs/HOW_IT_WORKS.md#6-tools-how-homeboy-does-things) for how it works and how it stays safe.
+
 ## Project layout
 
 ```
@@ -42,9 +55,13 @@ homeboy/
     barge_in.py     Notices you talking over Homeboy (removes its own voice from the mic first)
     interrupt.py    Backup interrupt: a key press
     llm.py          The brain: streams the LLM's answer sentence by sentence (Ollama or OpenRouter)
-    phrases.py      Checks what you said: the wake word? goodbye?
+    phrases.py      Checks what you said: the wake word? goodbye? a clear yes?
+    router.py       Picks the tool for a command (rules, no LLM)
+    tools/          The tools: apps, pc (media/volume/battery), reminders, weather, search
     wakeword.py     Offline wake word detector (Picovoice, unused for now)
 wakewords/          Wake word model files go here
+evals/              The router's test set: uv run python -m evals.tool_selection
+tests/              Automatic tests: uv run pytest
 experiments/        Small test scripts, e.g. the echo cancellation test
 docs/               HOW_IT_WORKS.md: the plain-English guide
 ```
