@@ -15,7 +15,7 @@ It is built from five parts, like a person:
 | Part | What it does | Tool we use | Runs where |
 |---|---|---|---|
 | Ears | Turns your speech into text | Google speech recognition (`SpeechRecognition` library) | Online |
-| Brain | Thinks of an answer | `qwen2.5:1.5b` through **Ollama** | On your PC |
+| Brain | Thinks of an answer | `qwen2.5:3b` through **Ollama** | On your PC |
 | Mouth | Turns the answer into speech | **edge-tts** (Microsoft Edge voices) | Online |
 | Echo filter | Removes Homeboy's own voice from the mic, so you can talk over it | **pywebrtc-audio** (WebRTC echo cancellation) | On your PC |
 | Hands | Does things: opens apps, sets timers, checks the weather (section 6) | Our own rules + small tools | On your PC (weather and search go online) |
@@ -373,7 +373,7 @@ current date and time.
 
 | Need | Picked | Instead of | Why |
 |---|---|---|---|
-| Brain | Ollama + `qwen2.5:1.5b` | OpenRouter free models | Runs on your PC, free, private. About 0.5 to 3.4 s per answer vs about 8 s online. Answers are simpler, though. OpenRouter is still one setting away (`LLM_PROVIDER`) |
+| Brain | Ollama + `qwen2.5:3b` | OpenRouter free models | Runs on your PC, free, private. The 3B model writes about 13 tokens a second on this laptop, faster than speech. Answers are simpler, though. OpenRouter is still one setting away (`LLM_PROVIDER`) |
 | Voice | edge-tts | pyttsx3 (Windows voices) | Sounds natural instead of robotic. Free. Needs internet |
 | Echo cancellation | pywebrtc-audio | LiveKit | Same quality in our test, 0.7 MB instead of 26 MB, includes a voice detector |
 | Wake word (now) | Google speech recognition | Picovoice Porcupine | Picovoice ended its free plan on 30 June 2026 |

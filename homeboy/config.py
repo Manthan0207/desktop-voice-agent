@@ -68,9 +68,9 @@ LLM_PROVIDER = "ollama"
 
 # Ollama settings
 OLLAMA_URL = "http://localhost:11434/v1"
-OLLAMA_MODEL = "qwen2.5:1.5b"
+OLLAMA_MODEL = "qwen2.5:3b"
 # How long Ollama keeps the model in memory after the last question.
-# Loading it again takes a few extra seconds, but while loaded it uses about 1.2 GB of RAM.
+# Loading it again takes a few extra seconds, but while loaded it uses about 2.2 GB of RAM.
 OLLAMA_KEEP_ALIVE = "30m"
 
 # OpenRouter settings

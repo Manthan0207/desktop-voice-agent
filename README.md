@@ -15,7 +15,7 @@ uv run streamlit run app.py       # chat page in the browser (click to talk, or 
 You need [Ollama](https://ollama.com) running with the model downloaded:
 
 ```
-ollama pull qwen2.5:1.5b
+ollama pull qwen2.5:3b
 ```
 
 To use an online model instead, set `LLM_PROVIDER = "openrouter"` in `homeboy/config.py`
@@ -76,7 +76,7 @@ Each file in `homeboy/` can be run on its own to test that one part, for example
 |---|---|---|
 | Waiting for "homeboy" | Cloud (Google) | `stt.py` + `phrases.py` |
 | Understanding your question | Cloud (Google) | `stt.py` |
-| Thinking | Local (Ollama, `qwen2.5:1.5b`) | `llm.py` |
+| Thinking | Local (Ollama, `qwen2.5:3b`) | `llm.py` |
 | Talking back | Cloud (Microsoft Edge voices) | `tts.py` + `speaker.py` |
 
 Homeboy starts speaking as soon as the first sentence of the answer is ready,
