@@ -5,14 +5,22 @@ description = "Always-on desktop voice assistant: say \"homeboy\" and ask anythi
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "ddgs>=9.16.1",
     "edge-tts>=7.4.2",
     "langchain-openai>=1.6.0",
     "miniaudio>=1.73",
     "numpy>=2.5.3",
     "pvporcupine>=4.0.3",
     "pyaudio>=0.2.14",
+    "pycaw>=20260927",
     "python-dotenv>=1.0.0",
     "pywebrtc-audio>=0.2.0",
+    "requests>=2.34.2",
     "speechrecognition>=3.10.0",
     "streamlit>=1.35.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
 ]

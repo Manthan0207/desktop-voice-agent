@@ -11,6 +11,8 @@ from dotenv import load_dotenv
 # Read the keys from .env into environment variables.
 load_dotenv(override=True)
 
+PROJECT_FOLDER = Path(__file__).parent.parent
+
 
 # ---------- Wake word ----------
 
@@ -86,7 +88,70 @@ Everything you say is read aloud by a text-to-speech engine, so:
 - Speak in plain conversational sentences. No markdown, lists, code blocks, emojis or URLs.
 - Be casual and warm, like a helpful friend.
 - If the request is unclear (speech recognition can mishear), ask a short clarifying question.
+- You cannot look things up or control the PC yourself. Never make up weather, news, sports scores,
+  prices or other live facts. Instead say you'd need to look that up, and that they can say
+  "search for" and the topic. If asked to do something on the PC, say you can't do that one yet.
 Current date and time: {now}."""
+
+
+# ---------- Tools (things Homeboy can do) ----------
+
+# Weather questions without a city ("will it rain today?") are about this city.
+# Leave it empty ("") and Homeboy will ask which city you mean.
+HOME_CITY = "Ahmedabad"
+
+# How much "volume up" / "volume down" changes the volume, in percent.
+VOLUME_STEP = 10
+
+# Names you might say for an app -> its name in the Start Menu.
+# Any installed app can be opened by its Start Menu name; add your own nicknames here.
+APP_NICKNAMES = {
+    "chrome": "Google Chrome",
+    "google chrome": "Google Chrome",
+    "edge": "Microsoft Edge",
+    "vs code": "Visual Studio Code",
+    "vscode": "Visual Studio Code",
+    "code": "Visual Studio Code",
+    "explorer": "File Explorer",
+    "file explorer": "File Explorer",
+    "files": "File Explorer",
+    "my files": "File Explorer",
+    "calculator": "Calculator",
+    "terminal": "Terminal",
+    "word": "Word",
+    "ms word": "Word",
+    "excel": "Excel",
+    "powerpoint": "PowerPoint",
+    "power point": "PowerPoint",
+    "task manager": "Task Manager",
+}
+
+# Websites Homeboy can open by name. Anything that looks like a web address
+# ("github.com") also works.
+WEBSITES = {
+    "youtube": "https://www.youtube.com",
+    "google": "https://www.google.com",
+    "gmail": "https://mail.google.com",
+    "google drive": "https://drive.google.com",
+    "github": "https://github.com",
+    "chatgpt": "https://chatgpt.com",
+    "chat gpt": "https://chatgpt.com",
+    "claude": "https://claude.ai",
+    "whatsapp": "https://web.whatsapp.com",
+    "instagram": "https://www.instagram.com",
+    "facebook": "https://www.facebook.com",
+    "linkedin": "https://www.linkedin.com",
+    "twitter": "https://x.com",
+    "netflix": "https://www.netflix.com",
+    "amazon": "https://www.amazon.in",
+    "spotify": "https://open.spotify.com",
+    "wikipedia": "https://www.wikipedia.org",
+    "maps": "https://maps.google.com",
+    "google maps": "https://maps.google.com",
+}
+
+# Everything Homeboy does (commands it understood, apps it opened) is written here.
+LOG_FILE = PROJECT_FOLDER / "homeboy.log"
 
 
 # ---------- Offline wake word (Picovoice, unused for now) ----------
@@ -94,7 +159,6 @@ Current date and time: {now}."""
 # The plan is to replace it with openWakeWord later.
 
 PICOVOICE_ACCESS_KEY = os.getenv("PICOVOICE_ACCESS_KEY", "")
-PROJECT_FOLDER = Path(__file__).parent.parent
 WAKE_MODEL_PATH = PROJECT_FOLDER / "wakewords" / "homeboy_en_windows.ppn"
 FALLBACK_KEYWORD = "jarvis"  # built-in word, used if the homeboy model file is missing
 WAKE_SENSITIVITY = 0.6       # 0 to 1. Higher wakes up more easily.
