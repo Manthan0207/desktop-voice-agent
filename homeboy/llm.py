@@ -15,7 +15,10 @@ ERROR_REPLY = "Sorry, I couldn't reach my brain just now. Try again in a sec."
 EMPTY_REPLY = "Hmm, I've got nothing on that one."
 
 # A sentence ends with . ! or ? followed by a space, or at a line break.
-SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+# But not after short forms like "U.S." or "Dr.", which don't end a sentence.
+SENTENCE_END = re.compile(
+    r"(?<=[.!?])(?<![A-Z]\.[A-Z]\.)(?<!Mr\.)(?<!Ms\.)(?<!Dr\.)(?<!vs\.)(?<!St\.)\s+|\n+"
+)
 
 
 def create_llm() -> ChatOpenAI:
@@ -52,11 +55,23 @@ def create_llm() -> ChatOpenAI:
 llm = create_llm()
 
 
-def build_messages(history: list[tuple[str, str]]) -> list:
+# Added to the user's question when a tool looked something up for it.
+FACTS_NOTE = """
+
+[Information looked up just now, for the question above:]
+{facts}
+[Answer the question using only this information, in one to three short spoken sentences.
+If it doesn't answer the question, say you couldn't find that.]"""
+
+
+def build_messages(history: list[tuple[str, str]], facts: str = "") -> list:
     """Turn our conversation history into the message format the LLM expects.
 
     history is a list of (role, text) pairs, where role is "user" or "assistant".
     Example: [("user", "hi"), ("assistant", "Hey!"), ("user", "what's 2 + 2?")]
+
+    facts: information a tool looked up (weather, search results). It's added to
+    the last question only for this answer, and isn't kept in the history.
     """
     # Start with the instructions, including the current time.
     now = datetime.now().strftime("%A, %d %B %Y, %I:%M %p")
@@ -68,15 +83,21 @@ def build_messages(history: list[tuple[str, str]]) -> list:
             messages.append(HumanMessage(content=text))
         else:
             messages.append(AIMessage(content=text))
+
+    if facts:
+        last = messages[-1]
+        messages[-1] = HumanMessage(content=last.content + FACTS_NOTE.format(facts=facts))
     return messages
 
 
-def stream_reply(history: list[tuple[str, str]]):
+def stream_reply(history: list[tuple[str, str]], facts: str = ""):
     """Get the LLM's answer one sentence at a time, as soon as each is ready.
 
     The LLM sends its answer in small pieces (a few letters at a time).
     We collect the pieces, and every time a full sentence is complete we hand it
     out with `yield`. That way Homeboy can start talking before the LLM is done.
+
+    facts: information a tool looked up, for the LLM to answer from (see build_messages).
 
     Use it in a for loop:
         for sentence in stream_reply(history):
@@ -86,7 +107,7 @@ def stream_reply(history: list[tuple[str, str]]):
     said_anything = False
 
     try:
-        for piece in llm.stream(build_messages(history)):
+        for piece in llm.stream(build_messages(history, facts)):
             text_so_far += str(piece.content)
 
             # Hand out every complete sentence we have so far.
