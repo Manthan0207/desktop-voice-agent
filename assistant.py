@@ -36,8 +36,8 @@ log = logging.getLogger("homeboy")
 def load_offline_detector():
     """Try to start the offline wake word detector (wakeword.py).
 
-    Returns None if it can't start (for now: no Picovoice key), and then
-    Homeboy listens for the wake word with Google instead.
+    Returns None if it can't start (for example the model couldn't be
+    downloaded), and then Homeboy listens for the wake word with Google instead.
     """
     try:
         from homeboy.wakeword import WakeWordDetector
@@ -337,8 +337,7 @@ def main() -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
     detector = None if typing else load_offline_detector()
-    # The built-in fallback word is used until the "homeboy" model exists.
-    wake_word = detector.name if detector else config.WAKE_WORD
+    wake_word = config.WAKE_WORD
 
     speaker = Speaker()
     history: list[tuple[str, str]] = []  # remembered until you close the program

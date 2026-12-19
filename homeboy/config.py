@@ -5,9 +5,6 @@ A few settings can also be changed on the Settings page (uv run streamlit run ap
 Those are saved in your data folder (see storage.py) and win over the defaults here.
 Secret keys are not written here: they are read from .env files.
 """
-import os
-from pathlib import Path
-
 from dotenv import load_dotenv
 
 from homeboy import storage
@@ -17,16 +14,23 @@ from homeboy import storage
 load_dotenv(override=True)
 load_dotenv(storage.keys_file(), override=True)
 
-PROJECT_FOLDER = Path(__file__).parent.parent
-
 
 # ---------- Wake word ----------
 
 WAKE_WORD = "homeboy"
 
 # Google often writes "homeboy" as "home boy", or hears "homie".
-# This pattern accepts all of them.
+# This pattern accepts all of them. (Used only if the offline detector can't start.)
 WAKE_WORD_PATTERN = r"\b(home ?boy|homie)\b"
+
+# The offline detector (wakeword.py) listens for these. Any English words work,
+# no training needed: change them and restart. Each extra one adds a little
+# risk of waking by mistake.
+WAKE_SPELLINGS = ["homeboy", "home boy"]
+
+# How sure the detector must be, 0 to 1. Lower wakes more easily (and by
+# mistake more often). In our test 0.25 heard 24/24 and woke by mistake 0/54.
+WAKE_THRESHOLD = 0.25
 
 
 # ---------- Conversation ----------
@@ -174,12 +178,3 @@ WEBSITES = {
 # Everything Homeboy does (commands it understood, apps it opened) is written here.
 LOG_FILE = storage.DATA_FOLDER / "homeboy.log"
 
-
-# ---------- Offline wake word (Picovoice, unused for now) ----------
-# Picovoice ended its free tier, so this stays off while the key is empty.
-# The plan is to replace it with openWakeWord later.
-
-PICOVOICE_ACCESS_KEY = os.getenv("PICOVOICE_ACCESS_KEY", "")
-WAKE_MODEL_PATH = PROJECT_FOLDER / "wakewords" / "homeboy_en_windows.ppn"
-FALLBACK_KEYWORD = "jarvis"  # built-in word, used if the homeboy model file is missing
-WAKE_SENSITIVITY = 0.6       # 0 to 1. Higher wakes up more easily.

@@ -19,8 +19,11 @@ class SilentSpeaker:
 
 
 @pytest.fixture(autouse=True)
-def pretend():
+def pretend(monkeypatch):
     base.PRETEND = True
+    # No real clock-checker: it would keep running into later test files and set
+    # off their reminders, which use a fixed date in the past (a flaky failure we saw).
+    monkeypatch.setattr(reminders, "_start_watcher", lambda: None)
     yield
     reminders.cancel_reminders("reminder", every=True)
 
