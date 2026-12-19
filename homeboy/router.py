@@ -11,7 +11,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
-from homeboy.tools import apps
+from homeboy.tools import apps, memory
 
 log = logging.getLogger("homeboy")
 
@@ -89,6 +89,53 @@ def reminder_rule(text: str) -> Command | None:
     # "in 10 minutes remind me to ...": the time comes first.
     if re.match(r"(?:in|at|after) .+? " + remind_me, text):
         return Command("reminder_set", {"text": text})
+    return None
+
+
+# A memory is about you, so what follows "remember" must start like a statement
+# about you ("my ...", "i ...") or with "that". "remember when we..." is a question.
+ABOUT_ME = r"(?:my|i|i'm|im|i've|i'd|i'll|we|we're|our|mine)\b"
+
+
+def memory_rule(text: str) -> Command | None:
+    save = re.fullmatch(
+        rf"(?:remember|keep in mind|don't forget|do not forget|note) that (?P<fact>(?!(?:time|day|night|one)\b).+)|"
+        rf"(?:remember|keep in mind) (?P<fact2>{ABOUT_ME}.+)",
+        text,
+    )
+    if save:
+        fact = save["fact"] or save["fact2"]
+        if len(fact.split()) >= 2:
+            return Command("memory_save", {"fact": fact})
+
+    if re.fullmatch(
+        r"what (?:do|did|have) you (?:remember|know|remembered|learned)(?: about me)?|"
+        r"(?:tell me|list|show me|show)(?: all| everything)? (?:what you (?:remember|know)|"
+        r"(?:everything )?you (?:remember|know))(?: about me)?|"
+        r"(?:list|show|show me|tell me|read)(?: all)? (?:my|your) memor(?:y|ies)|"
+        r"what(?:'s| is) in your memory|what are your memories(?: about me)?",
+        text,
+    ):
+        return Command("memory_list")
+
+    if re.fullmatch(
+        r"forget (?:everything|all)(?: of it)?(?: you (?:know|remember))?(?: about me)?|"
+        r"forget all (?:my |your |the )?memories|"
+        r"(?:delete|clear|erase|wipe|remove|reset)(?: all)? (?:of )?(?:your|my|the) memor(?:y|ies)",
+        text,
+    ):
+        return Command("memory_forget_all")
+
+    # "forget that" alone forgets the newest memory. "forget it" means "never mind".
+    if text in ("forget that", "forget what i just said", "forget the last thing i said"):
+        return Command("memory_forget", {"what": ""})
+    forget = re.fullmatch(
+        rf"forget (?:that |about |what i said about |what i told you about )?(?P<what>(?:{ABOUT_ME}|what i).+)|"
+        r"forget what i said about (?P<what2>.+)",
+        text,
+    )
+    if forget:
+        return Command("memory_forget", {"what": forget["what"] or forget["what2"]})
     return None
 
 
@@ -306,6 +353,7 @@ def needs_internet_rule(text: str) -> Command | None:
 # The order matters: the first rule that matches wins. Exact commands come
 # first; the broader "sounds like a weather/news question" rules come last.
 RULES = [
+    memory_rule,
     reminder_rule,
     media_rule,
     volume_rule,
@@ -324,6 +372,9 @@ def understand(said: str) -> Command | None:
     for rule in RULES:
         command = rule(text)
         if command is not None:
-            log.info("router: %r -> %s %s", said, command.tool, command.details)
+            if memory.looks_secret(said):  # keep passwords and PINs out of the log file
+                log.info("router: (hidden, looks private) -> %s", command.tool)
+            else:
+                log.info("router: %r -> %s %s", said, command.tool, command.details)
             return command
     return None

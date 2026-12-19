@@ -12,7 +12,7 @@ tool, with two notes about each one:
 from dataclasses import dataclass
 from typing import Callable
 
-from homeboy.tools import apps, pc, reminders, search, weather
+from homeboy.tools import apps, memory, pc, reminders, search, weather
 from homeboy.tools.base import Result
 
 
@@ -37,6 +37,11 @@ TOOLS = {
     "reminder_set":    Tool(reminders.set_reminder, "set a reminder"),
     "reminder_list":   Tool(reminders.list_reminders, "list your reminders"),
     "reminder_cancel": Tool(reminders.cancel_reminders, "cancel your reminders"),
+    "memory_save":     Tool(memory.save_memory, "remember that"),
+    "memory_list":     Tool(memory.list_memories, "tell you what I remember"),
+    "memory_forget":   Tool(memory.forget_memory, "forget that"),
+    "memory_forget_all": Tool(memory.forget_everything, "forget everything I remember about you",
+                              ask_first=True),
     "weather":         Tool(weather.weather, "check the weather", looks_up=True),
     "search":          Tool(search.search, "search the web for {query}", looks_up=True),
 }

@@ -71,3 +71,31 @@ def test_bell_rechecks_safety_after_getting_the_lock(monkeypatch):
     bell.ring(only_if_safe=True)
     assert speaker.said == []
     assert not bell.waiting.empty()
+
+
+def test_voice_flow_replace_a_memory():
+    # "remember my wifi is netgear" -> "Should I replace it?" -> "yes"
+    from homeboy.tools import memory
+    memory.forget_all()
+    memory.save_memory("my wifi network is homenet")
+
+    speaker = SilentSpeaker()
+    command = Command("memory_save", {"fact": "my wifi network is netgear"})
+    answer, _ = assistant.use_tool(command, [], speaker, hear=lambda **_: "yes")
+
+    assert speaker.said == ["I remember that your wifi network is homenet. Should I replace it?",
+                            "Done. Now I remember that your wifi network is netgear."]
+    assert [m["text"] for m in memory.all_memories()] == ["my wifi network is netgear"]
+    memory.forget_all()
+
+
+def test_forget_everything_asks_first():
+    from homeboy.tools import memory
+    memory.forget_all()
+    memory.save_memory("i like tea")
+
+    speaker = SilentSpeaker()
+    assistant.use_tool(Command("memory_forget_all"), [], speaker, hear=lambda **_: "no")
+    assert speaker.said == ["Forget everything I remember about you?", "Okay, I won't."]
+    assert len(memory.all_memories()) == 1
+    memory.forget_all()

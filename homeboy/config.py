@@ -108,6 +108,13 @@ Everything you say is read aloud by a text-to-speech engine, so:
 Current date and time: {now}."""
 
 
+# ---------- Long-term memory ----------
+
+# The most things Homeboy remembers ("remember that ..."). They all go into the
+# LLM's instructions, so this keeps them from filling its context (about 750 words).
+MAX_MEMORIES = 50
+
+
 # ---------- Tools (things Homeboy can do) ----------
 
 # Weather questions without a city ("will it rain today?") are about this city.

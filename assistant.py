@@ -216,7 +216,11 @@ def answer_the_question(command: Command, reply: str) -> Result:
 
     People often answer with just "10 minutes" or "5 pm", so if that alone
     doesn't work, try it as "in 10 minutes" and then as "at 5 pm".
+    Tools without a "text" detail asked a yes/no question ("Should I replace it?"):
+    they get the reply as `answer`.
     """
+    if "text" not in command.details:
+        return run_tool(command.tool, dict(command.details, answer=reply))
     for joining_word in ("", "in ", "at "):
         details = dict(command.details, text=f"{command.details['text']} {joining_word}{reply}")
         result = run_tool(command.tool, details)

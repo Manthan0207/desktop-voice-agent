@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from homeboy import config
+from homeboy.tools import memory
 
 ERROR_REPLY = "Sorry, I couldn't reach my brain just now. Try again in a sec."
 EMPTY_REPLY = "Hmm, I've got nothing on that one."
@@ -144,9 +145,10 @@ def build_messages(history: list[tuple[str, str]], facts: str = "") -> list:
     facts: information a tool looked up (weather, search results). It's added to
     the last question only for this answer, and isn't kept in the history.
     """
-    # Start with the instructions, including the current time.
+    # Start with the instructions, including the current time and what Homeboy remembers.
     now = datetime.now().strftime("%A, %d %B %Y, %I:%M %p")
-    messages = [SystemMessage(content=config.SYSTEM_PROMPT.format(now=now))]
+    instructions = config.SYSTEM_PROMPT.format(now=now) + memory.for_the_prompt()
+    messages = [SystemMessage(content=instructions)]
 
     # Then add the most recent messages of the conversation.
     for role, text in history[-config.MAX_HISTORY:]:

@@ -254,3 +254,50 @@ FRESH = [
     ("who is the best cricketer of all time", None, {}),
     ("pause for a second and think", None, {}),
 ]
+
+# ----- Memory (step 3): written before the memory rules, so FRESH stays honest -----
+MEMORY_CASES = [
+    ("remember that my sister's name is Priya", "memory_save", {"fact": "my sister's name is priya"}),
+    ("remember my wifi network is called homenet", "memory_save", {"fact": "my wifi network is called homenet"}),
+    ("can you remember that I'm allergic to peanuts", "memory_save", {"fact": "i'm allergic to peanuts"}),
+    ("keep in mind that I work night shifts", "memory_save", {"fact": "i work night shifts"}),
+    ("what do you remember about me", "memory_list", {}),
+    ("what do you know about me", "memory_list", {}),
+    ("show my memories", "memory_list", {}),
+    ("forget that my sister's name is Priya", "memory_forget", {"what": "my sister's name is priya"}),
+    ("forget my wifi network", "memory_forget", {"what": "my wifi network"}),
+    ("forget that", "memory_forget", {"what": ""}),
+    ("forget everything", "memory_forget_all", {}),
+    ("forget everything you know about me", "memory_forget_all", {}),
+    # Should NOT use a tool:
+    ("do you remember what we talked about", None, {}),
+    ("I can't remember where I put my keys", None, {}),
+    ("remember when we went to Goa", None, {}),
+    ("can you remember what I said earlier", None, {}),
+    ("forget it", None, {}),
+    ("forget about it", None, {}),
+    ("what's my sister's name", None, {}),
+    ("I always forget my passwords", None, {}),
+]
+
+MEMORY_FRESH = [
+    ("remember that my car is a white Swift", "memory_save", {}),
+    ("please remember I prefer tea over coffee", "memory_save", {}),
+    ("homeboy remember that my birthday is on 5th May", "memory_save", {}),
+    ("don't forget that my dog's name is Bruno", "memory_save", {}),
+    ("what have you remembered about me", "memory_list", {}),
+    ("tell me what you remember", "memory_list", {}),
+    ("list everything you know about me", "memory_list", {}),
+    ("forget about my dog", "memory_forget", {}),
+    ("forget what I said about coffee", "memory_forget", {}),
+    ("delete all your memories", "memory_forget_all", {}),
+    ("clear your memory", "memory_forget_all", {}),
+    # Should NOT use a tool:
+    ("remember the name of that movie with the blue aliens", None, {}),
+    ("do you remember my name", None, {}),
+    ("I remember my first phone", None, {}),
+    ("what do you remember about the french revolution", None, {}),
+    ("forget the last thing and tell me a joke", None, {}),
+    ("how do I forget someone", None, {}),
+    ("remember to drink water", None, {}),
+]
