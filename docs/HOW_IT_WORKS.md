@@ -96,7 +96,43 @@ Ollama takes about 6 seconds to load the model the first time, but only about
   isn't slow.
 - It tells Ollama to keep the model in memory for 30 minutes after the last
   question (`OLLAMA_KEEP_ALIVE` in `config.py`). While loaded it uses about
-  1.2 GB of RAM.
+  2.2 GB of RAM.
+
+### Choosing a different brain (the Settings page)
+
+Open `uv run streamlit run app.py` and click "settings" in the sidebar. There you:
+1. Pick a provider: Ollama (on your PC), OpenAI, Anthropic, Groq or OpenRouter.
+2. Paste an API key for online providers. It's saved, then only its last 4
+   letters are ever shown again.
+3. Pick a model. The list comes from the provider itself, so new models show up
+   on their own. For Ollama it's the models you've downloaded.
+4. Press **Test** to check it works and see how fast it is, then **Save**.
+5. Restart Homeboy so it uses the new model.
+
+How it works: Ollama, OpenAI, Groq and OpenRouter all speak the same OpenAI-style
+API, so one `ChatOpenAI` handles them; only the address, key and model change.
+Anthropic uses `ChatAnthropic`. Both come from LangChain and work the same way,
+so the rest of the code doesn't care which brain is used.
+
+Whichever model you pick, it only talks. Tools are still chosen by the rules
+(section 6), so an online model can't open apps or change anything.
+
+### Where your data lives
+
+Your settings, API keys and the log are kept in one folder, separate from the code:
+`C:\Users\<you>\AppData\Roaming\Homeboy` (`storage.py`).
+
+| File | What's in it |
+|---|---|
+| `homeboy.db` | Settings, in a small SQLite database (later: reminders and memory too) |
+| `.env` | API keys saved from the Settings page |
+| `homeboy.log` | What Homeboy did |
+
+Why not the project folder? Updating or re-downloading the code never touches
+your data, and personal files can't end up in git. SQLite saves each change
+completely or not at all, so a crash can't leave a half-written file.
+To keep the data somewhere else (for example a mounted volume in a container),
+set `HOMEBOY_DATA_DIR`.
 
 ---
 
@@ -276,7 +312,7 @@ The other safety layers:
 4. **Made-up facts.** The LLM is told never to make up weather, news, prices or
    scores, and to suggest "search for ..." instead.
 5. **A log.** Everything the router understood and every action is written to
-   `homeboy.log`.
+   `homeboy.log` in your data folder.
 
 ### The test set (evals)
 
@@ -373,7 +409,7 @@ current date and time.
 
 | Need | Picked | Instead of | Why |
 |---|---|---|---|
-| Brain | Ollama + `qwen2.5:3b` | OpenRouter free models | Runs on your PC, free, private. The 3B model writes about 13 tokens a second on this laptop, faster than speech. Answers are simpler, though. OpenRouter is still one setting away (`LLM_PROVIDER`) |
+| Brain | Ollama + `qwen2.5:3b` | OpenRouter free models | Runs on your PC, free, private. The 3B model writes about 13 tokens a second on this laptop, faster than speech. Answers are simpler, though. Online models (OpenAI, Anthropic, Groq, OpenRouter) are one click away on the Settings page |
 | Voice | edge-tts | pyttsx3 (Windows voices) | Sounds natural instead of robotic. Free. Needs internet |
 | Echo cancellation | pywebrtc-audio | LiveKit | Same quality in our test, 0.7 MB instead of 26 MB, includes a voice detector |
 | Wake word (now) | Google speech recognition | Picovoice Porcupine | Picovoice ended its free plan on 30 June 2026 |
@@ -395,8 +431,10 @@ trained for free in a Google Colab notebook from computer-generated voices.
 ```
 assistant.py            Start here: sleep → wake → talk loop, and interrupting
 app.py                  Browser chat page (Streamlit)
+pages/settings.py       Settings page: pick the LLM, save API keys
 homeboy/
-    config.py           ALL settings: wake word, voice, speed, model, timeouts, prompt
+    config.py           ALL settings: wake word, voice, speed, LLM providers, timeouts, prompt
+    storage.py          Your data folder: settings database, API keys, log
     stt.py              Ears: mic → text (Google)
     llm.py              Brain: streams the answer sentence by sentence
     tts.py              Mouth: text → sound (edge-tts)
@@ -429,7 +467,7 @@ docs/
 | Same, but type instead of talking | `uv run assistant.py --type` |
 | Check the tool router | `uv run python -m evals.tool_selection` |
 | Run all automatic tests | `uv run pytest` |
-| Open the chat page | `uv run streamlit run app.py` |
+| Open the chat page and the Settings page | `uv run streamlit run app.py` |
 | Test the mic | `uv run python -m homeboy.stt` |
 | Test the voice | `uv run python -m homeboy.tts` |
 | Test stopping speech | `uv run python -m homeboy.speaker` |
@@ -437,7 +475,7 @@ docs/
 | Test echo cancellation | `uv run python -m experiments.echo_test` |
 
 Want to change how Homeboy behaves (voice, speed, timeouts, what it says, home city, app nicknames)?
-Everything is in `homeboy/config.py`.
+Everything is in `homeboy/config.py`. The LLM can also be picked on the Settings page.
 
 ---
 
@@ -450,6 +488,7 @@ Everything is in `homeboy/config.py`.
 | 3 | Echo cancellation test | Done on my side; your voice test still to do |
 | 4 | Interrupt by just talking (barge-in) | Built; needs your voice test |
 | Tools | Timers, apps, websites, media, volume, weather, search | Built and tested in pretend mode; needs your real test |
+| Settings | Settings page: pick any Ollama or online model (OpenAI, Anthropic, Groq, OpenRouter); data kept in your own folder | Built and tested; Anthropic, OpenAI and Groq not tried with real keys yet |
 | 5 | Offline "homeboy" wake word (openWakeWord) | Next |
 
 After that: a bigger LLM as a fallback for commands the rules miss (behind the

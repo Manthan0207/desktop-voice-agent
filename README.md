@@ -9,7 +9,7 @@ New here? Read [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) for how Homeboy work
 ```
 uv run assistant.py               # the voice assistant (always listening)
 uv run assistant.py --type        # same, but you type instead of talking
-uv run streamlit run app.py       # chat page in the browser (click to talk, or type)
+uv run streamlit run app.py       # chat page in the browser, and the Settings page
 ```
 
 You need [Ollama](https://ollama.com) running with the model downloaded:
@@ -18,8 +18,13 @@ You need [Ollama](https://ollama.com) running with the model downloaded:
 ollama pull qwen2.5:3b
 ```
 
-To use an online model instead, set `LLM_PROVIDER = "openrouter"` in `homeboy/config.py`
-and put `OPENROUTER_API_KEY=...` in a `.env` file.
+To use a different model, open the **Settings** page (`uv run streamlit run app.py`,
+then "settings" in the sidebar). You can pick any Ollama model you've downloaded, or an
+online one from OpenAI, Anthropic, Groq or OpenRouter with your own API key.
+Restart Homeboy after saving.
+
+Your settings, API keys and the log are kept in your own data folder, not in the project:
+`C:\Users\<you>\AppData\Roaming\Homeboy` (set `HOMEBOY_DATA_DIR` to use another folder).
 
 ## Talking to it
 
@@ -47,14 +52,16 @@ See [section 6 of the guide](docs/HOW_IT_WORKS.md#6-tools-how-homeboy-does-thing
 ```
 assistant.py        Start here: the voice assistant's main loop (sleep → wake → talk)
 app.py              The Streamlit chat page
+pages/settings.py   The Settings page: choose the LLM, save API keys
 homeboy/
-    config.py       All settings: wake word, timeouts, voice speed, LLM model, prompt
+    config.py       All settings: wake word, timeouts, voice speed, LLM providers, prompt
+    storage.py      Where your data lives: settings database (SQLite), API keys, log
     stt.py          Speech to text: listens on the mic (Google)
     tts.py          Text to speech: turns text into audio (Microsoft Edge voices, online)
     speaker.py      Plays speech in the background, hears the mic at the same time, can stop mid-word
     barge_in.py     Notices you talking over Homeboy (removes its own voice from the mic first)
     interrupt.py    Backup interrupt: a key press
-    llm.py          The brain: streams the LLM's answer sentence by sentence (Ollama or OpenRouter)
+    llm.py          The brain: streams the LLM's answer sentence by sentence (Ollama, OpenAI, Anthropic, Groq, OpenRouter)
     phrases.py      Checks what you said: the wake word? goodbye? a clear yes?
     router.py       Picks the tool for a command (rules, no LLM)
     tools/          The tools: apps, pc (media/volume/battery), reminders, weather, search
