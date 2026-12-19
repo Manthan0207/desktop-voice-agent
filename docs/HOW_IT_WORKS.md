@@ -124,7 +124,7 @@ Your settings, API keys and the log are kept in one folder, separate from the co
 
 | File | What's in it |
 |---|---|
-| `homeboy.db` | Settings, in a small SQLite database (later: reminders and memory too) |
+| `homeboy.db` | Settings and reminders, in a small SQLite database (later: memory too) |
 | `.env` | API keys saved from the Settings page |
 | `homeboy.log` | What Homeboy did |
 
@@ -355,8 +355,10 @@ one was due, it goes off as soon as it wakes up.
 
 ### Good to know
 
-- Reminders are kept only while Homeboy runs. Closing it forgets them, so
-  they're limited to a week ahead.
+- Reminders are saved in your data folder, so closing Homeboy doesn't lose them.
+  Any that came due while it was closed are announced when it starts again:
+  "While I was off, you missed your timer for 5 minutes at 3:10 PM". They can be
+  up to 30 days ahead ("remind me in 2 weeks to ..." works).
 - "cancel my timer" cancels the newest timer only. "cancel all reminders"
   cancels everything. Homeboy says how many are left.
 - "pause" and "play" press the same play/pause key, like your keyboard does.
@@ -488,6 +490,7 @@ Everything is in `homeboy/config.py`. The LLM can also be picked on the Settings
 | 3 | Echo cancellation test | Done on my side; your voice test still to do |
 | 4 | Interrupt by just talking (barge-in) | Built; needs your voice test |
 | Tools | Timers, apps, websites, media, volume, weather, search | Built and tested in pretend mode; needs your real test |
+| Saved reminders | Reminders survive a restart; missed ones are announced | Built and tested |
 | Settings | Settings page: pick any Ollama or online model (OpenAI, Anthropic, Groq, OpenRouter); data kept in your own folder | Built and tested; Anthropic, OpenAI and Groq not tried with real keys yet |
 | 5 | Offline "homeboy" wake word (openWakeWord) | Next |
 
