@@ -341,6 +341,7 @@ def main() -> None:
 
     bell = ReminderBell(speaker)
     reminders.on_due = bell.on_due
+    reminders.load_saved()  # reminders from last time; missed ones are said before the first listen
 
     def hear_voice(wait_seconds=5, max_seconds=10):
         bell.ring()  # first say any reminders that came due

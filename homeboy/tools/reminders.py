@@ -4,7 +4,9 @@
     "remind me tomorrow at 9 am to pay the bill"
     "wake me up at 7"
 
-They're kept in memory, so they're lost when Homeboy is closed.
+They're saved in the database in your data folder (see storage.py), so they
+survive when Homeboy is closed. Any that came due while it was closed are
+announced as "missed" the next time it starts (load_saved).
 One background thread checks the clock every second and calls on_due() for
 each one that's due. Checking the real clock (instead of counting down) means
 a reminder still goes off, a little late, if the laptop was asleep.
@@ -15,9 +17,10 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from homeboy import storage
 from homeboy.tools.base import Result, log
 
-LONGEST = timedelta(days=7)  # Homeboy forgets reminders when closed, so a week is plenty
+LONGEST = timedelta(days=30)
 
 # ----- Understanding durations: "5 minutes", "an hour and a half" -----
 
@@ -27,10 +30,10 @@ NUMBER_WORDS = {
     "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "forty five": 45,
     "forty-five": 45, "fifty": 50, "sixty": 60, "ninety": 90, "a couple of": 2,
 }
-UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400}  # by the unit's first letter
+UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}  # by the unit's first letter
 
 NUMBER = r"\d+(?:\.\d+)?|" + "|".join(sorted(map(re.escape, NUMBER_WORDS), key=len, reverse=True))
-UNIT = r"(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)"
+UNIT = r"(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)"
 # One piece of a duration: "5 minutes", "an hour", "an hour and a half".
 PIECE = rf"(?:{NUMBER})\s*{UNIT}(?:\s+and\s+a\s+half)?"
 # A whole duration: "half an hour", "1 hour 30 minutes", "1 hour and 30 minutes".
@@ -210,8 +213,11 @@ class Reminder:
     joiner: str      # the word before the message: "to", "that" or "about"
     length: str      # for timers: how long, like "5 minutes"
     made: datetime = field(default_factory=datetime.now)
+    number: int = 0  # its row number in the database
 
 
+# The reminders waiting to go off. The database has the same ones, so they
+# survive a restart: we add and remove in both places, holding _lock.
 _reminders: list[Reminder] = []
 _lock = threading.Lock()
 _watcher_started = False
@@ -226,25 +232,97 @@ def _print_it(text: str) -> None:
 on_due = _print_it
 
 
+# ----- Saving reminders in the database -----
+
+def _open_table(db) -> None:
+    db.execute("""CREATE TABLE IF NOT EXISTS reminders (
+        number INTEGER PRIMARY KEY, due TEXT, kind TEXT, message TEXT,
+        joiner TEXT, length TEXT, made TEXT)""")
+
+
+def _save(reminder: Reminder) -> None:
+    """Add a reminder to the database, and note its row number."""
+    with storage.database() as db:
+        _open_table(db)
+        row = db.execute(
+            "INSERT INTO reminders (due, kind, message, joiner, length, made) VALUES (?, ?, ?, ?, ?, ?)",
+            (reminder.when.isoformat(), reminder.kind, reminder.message, reminder.joiner,
+             reminder.length, reminder.made.isoformat()),
+        )
+    reminder.number = row.lastrowid
+
+
+def _delete(gone: list[Reminder]) -> None:
+    """Remove reminders from the database (they went off, or were cancelled)."""
+    with storage.database() as db:
+        _open_table(db)
+        db.executemany("DELETE FROM reminders WHERE number = ?", [(r.number,) for r in gone])
+
+
+def load_saved(now: datetime | None = None) -> None:
+    """Bring back the reminders saved before Homeboy was closed. Call once at start.
+
+    Ones still to come wait as usual. Ones that came due while Homeboy was closed
+    are announced together (through on_due), then forgotten.
+    """
+    now = now or datetime.now()
+    with storage.database() as db:
+        _open_table(db)
+        rows = db.execute("SELECT due, kind, message, joiner, length, made, number FROM reminders").fetchall()
+    saved = [Reminder(datetime.fromisoformat(due), kind, message, joiner, length,
+                      datetime.fromisoformat(made), number)
+             for due, kind, message, joiner, length, made, number in rows]
+
+    missed = sorted((r for r in saved if r.when <= now), key=lambda r: r.when)
+    with _lock:
+        _reminders.extend(r for r in saved if r.when > now)
+        _delete(missed)
+        still_waiting = bool(_reminders)
+    if still_waiting:
+        _start_watcher()
+    log.info("loaded %d saved reminders, %d missed", len(saved) - len(missed), len(missed))
+
+    if missed:
+        said = [f"{_what_it_was(r)} {_clock_words(r.when, now)}" for r in missed]
+        on_due("While I was off, you missed " + "; and ".join(said) + ".")
+
+
+def _what_it_was(reminder: Reminder) -> str:
+    """Like "your timer for 5 minutes", "your alarm" or "your reminder to call mom"."""
+    if reminder.kind == "timer":
+        return f"your timer for {reminder.length}"
+    if reminder.kind == "alarm":
+        return "your alarm"
+    return f"your reminder {reminder.joiner} {reminder.message}"
+
+
+# ----- Saying times -----
+
 def _describe_duration(seconds: float) -> str:
-    """Turn 5400 seconds into "1 hour and 30 minutes"."""
+    """Turn 5400 seconds into "1 hour and 30 minutes", and 1209600 into "14 days"."""
     seconds = round(seconds)
-    hours, rest = divmod(seconds, 3600)
+    days, rest = divmod(seconds, 86400)
+    hours, rest = divmod(rest, 3600)
     minutes, secs = divmod(rest, 60)
     parts = [f"{amount} {unit}" + ("s" if amount != 1 else "")
-             for amount, unit in ((hours, "hour"), (minutes, "minute"), (secs, "second")) if amount]
+             for amount, unit in ((days, "day"), (hours, "hour"), (minutes, "minute"), (secs, "second"))
+             if amount]
     return " and ".join(parts) if parts else "0 seconds"
 
 
 def _clock_words(moment: datetime, now: datetime) -> str:
-    """Like "at 5:30 PM", "tomorrow at 7:00 AM" or "on Friday at 9:00 AM"."""
+    """Like "at 5:30 PM", "tomorrow at 7:00 AM", "yesterday at 9:00 AM" or "on Friday at 9:00 AM"."""
     clock = moment.strftime("%I:%M %p").lstrip("0")
     days = (moment.date() - now.date()).days
     if days == 0:
         return f"at {clock}"
     if days == 1:
         return f"tomorrow at {clock}"
-    return f"on {moment.strftime('%A')} at {clock}"
+    if days == -1:
+        return f"yesterday at {clock}"
+    if 1 < days < 7:
+        return f"on {moment.strftime('%A')} at {clock}"
+    return f"on {moment.strftime('%A %d %B')} at {clock}"  # further away: say the date too
 
 
 def check_due(now: datetime) -> None:
@@ -253,6 +331,8 @@ def check_due(now: datetime) -> None:
         due = [reminder for reminder in _reminders if reminder.when <= now]
         for reminder in due:
             _reminders.remove(reminder)
+        if due:
+            _delete(due)
 
     for reminder in due:
         if reminder.kind == "timer":
@@ -294,7 +374,7 @@ def set_reminder(text: str, now: datetime | None = None) -> Result:
 
     when, rest, how = found
     if when - now > LONGEST:
-        return Result(say="I can only set reminders up to a week ahead.")
+        return Result(say="I can only set reminders up to 30 days ahead.")
 
     # Something to remind about: a reminder. Nothing, at a clock time ("at 5 pm",
     # "wake me up at 7"): an alarm. Nothing, after a while ("for 5 minutes"): a timer.
@@ -308,6 +388,7 @@ def set_reminder(text: str, now: datetime | None = None) -> Result:
     seconds = (when - now).total_seconds()
     reminder = Reminder(when, kind, message, joiner, length=_describe_duration(seconds), made=now)
     with _lock:
+        _save(reminder)
         _reminders.append(reminder)
     _start_watcher()
     log.info("%s set for %s: %r", kind, when.isoformat(timespec="seconds"), message)
@@ -354,6 +435,7 @@ def cancel_reminders(kind: str = "reminder", every: bool = True) -> Result:
             matching = sorted(matching, key=lambda reminder: reminder.made)[-1:]
         for reminder in matching:
             _reminders.remove(reminder)
+        _delete(matching)
         left = len(_reminders)
     log.info("cancelled %d (%s)", len(matching), kind)
 

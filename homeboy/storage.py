@@ -1,4 +1,4 @@
-"""Where Homeboy keeps your personal data: settings now, reminders and memory later.
+"""Where Homeboy keeps your personal data: settings and reminders (memory later).
 
 Everything lives in one folder, separate from the code:
     Windows:  C:\\Users\\<you>\\AppData\\Roaming\\Homeboy
@@ -6,7 +6,7 @@ So updating or re-downloading the code never touches your data, and it can't
 end up in git by accident.
 
 In that folder:
-    homeboy.db   a small SQLite database (settings; later reminders and memory)
+    homeboy.db   a small SQLite database (settings, reminders; later memory)
     .env         your API keys (OpenAI, Anthropic, ...)
     homeboy.log  what Homeboy did
 
@@ -16,6 +16,7 @@ is lost when the container stops.
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 
 from dotenv import set_key
@@ -32,35 +33,38 @@ def keys_file() -> Path:
     return DATA_FOLDER / ".env"
 
 
-def _open_database() -> sqlite3.Connection:
-    """Open the database, creating the folder and the table the first time."""
+@contextmanager
+def database():
+    """Open the database for a few reads or writes. Use it in a with block:
+
+        with storage.database() as db:
+            db.execute("...")
+
+    When the block ends, the changes are saved (all of them, or none if there
+    was an error) and the database is closed.
+    """
     DATA_FOLDER.mkdir(parents=True, exist_ok=True)
-    database = sqlite3.connect(database_file())
-    database.execute("CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT)")
-    return database
+    db = sqlite3.connect(database_file())
+    try:
+        with db:  # saves everything or nothing, even if the program crashes
+            db.execute("CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT)")
+            yield db
+    finally:
+        db.close()
 
 
 def get_setting(name: str, default=None):
     """Returns a saved setting, or default if it was never saved."""
-    database = _open_database()
-    try:
-        row = database.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
-    finally:
-        database.close()
+    with database() as db:
+        row = db.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
     return json.loads(row[0]) if row else default
 
 
 def save_setting(name: str, value) -> None:
     """Save a setting. Any value that JSON can hold works: text, numbers, lists..."""
-    database = _open_database()
-    try:
-        with database:  # saves everything or nothing, even if the program crashes
-            database.execute(
-                "INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)",
-                (name, json.dumps(value)),
-            )
-    finally:
-        database.close()
+    with database() as db:
+        db.execute("INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)",
+                   (name, json.dumps(value)))
 
 
 def save_key(name: str, key: str) -> None:

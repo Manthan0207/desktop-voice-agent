@@ -14,10 +14,15 @@ NOW = datetime(2026, 12, 16, 22, 50)
 
 
 @pytest.fixture(autouse=True)
-def pretend():
-    """Every test runs in pretend mode, and starts with an empty list of actions."""
+def pretend(monkeypatch):
+    """Every test runs in pretend mode, and starts with an empty list of actions.
+
+    The background clock-checker is turned off: tests use a fixed date in the past,
+    so the real clock would set off their reminders. Tests call check_due() themselves.
+    """
     base.PRETEND = True
     base.done.clear()
+    monkeypatch.setattr(reminders, "_start_watcher", lambda: None)
     yield
     reminders.cancel_reminders("reminder", every=True)
 
@@ -164,7 +169,7 @@ def test_asks_when_there_is_no_time():
 
 def test_too_far_ahead():
     reply = reminders.set_reminder("remind me in 2000 hours to renew", now=NOW)
-    assert reply.say == "I can only set reminders up to a week ahead."
+    assert reply.say == "I can only set reminders up to 30 days ahead."
     assert reminders.list_reminders().say == "You don't have any timers or reminders."
 
 
@@ -184,6 +189,65 @@ def test_reminders_go_off_at_their_time():
         assert len(said) == 2                      # each one goes off only once
     finally:
         reminders.on_due = reminders._print_it
+
+
+def restart_homeboy(now):
+    """Pretend Homeboy was closed and opened again: memory is wiped, the database stays."""
+    with reminders._lock:
+        reminders._reminders.clear()
+    said = []
+    reminders.on_due = said.append
+    try:
+        reminders.load_saved(now=now)
+    finally:
+        reminders.on_due = reminders._print_it
+    return said
+
+
+def test_reminders_survive_a_restart():
+    reminders.set_reminder("set a timer for 5 minutes", now=NOW)
+    reminders.set_reminder("remind me tomorrow at 9 am to pay the bill", now=NOW)
+    said = restart_homeboy(now=NOW + timedelta(minutes=1))
+    assert said == []  # nothing was missed
+    assert "You have 2 reminders" in reminders.list_reminders(now=NOW).say
+
+
+def test_cancelled_reminder_stays_cancelled_after_restart():
+    reminders.set_reminder("set a timer for 5 minutes", now=NOW)
+    reminders.set_reminder("remind me in 2 hours to stretch", now=NOW)
+    reminders.cancel_reminders("timer", every=True)
+    restart_homeboy(now=NOW)
+    assert reminders.list_reminders(now=NOW).say.startswith("You have 1 reminder: stretch")
+
+
+def test_reminder_that_went_off_does_not_come_back():
+    said = []
+    reminders.on_due = said.append
+    try:
+        reminders.set_reminder("set a timer for 5 minutes", now=NOW)
+        reminders.check_due(NOW + timedelta(minutes=5))
+    finally:
+        reminders.on_due = reminders._print_it
+    assert len(said) == 1
+    assert restart_homeboy(now=NOW + timedelta(hours=1)) == []
+    assert reminders.list_reminders().say == "You don't have any timers or reminders."
+
+
+def test_missed_while_closed_is_said_once():
+    reminders.set_reminder("set a timer for 5 minutes", now=NOW)
+    reminders.set_reminder("remind me at 11 pm to call mom", now=NOW)
+    reminders.set_reminder("remind me in 3 days to water the plants", now=NOW)
+    # Homeboy was closed, and opened again the next morning.
+    said = restart_homeboy(now=datetime(2026, 12, 17, 8, 0))
+    assert said == ["While I was off, you missed your timer for 5 minutes yesterday at 10:55 PM; "
+                    "and your reminder to call mom yesterday at 11:00 PM."]
+    assert reminders.list_reminders(now=NOW).say.startswith("You have 1 reminder: water the plants")
+    assert restart_homeboy(now=datetime(2026, 12, 17, 8, 5)) == []  # said only once
+
+
+def test_reminder_in_weeks():
+    reply = reminders.set_reminder("remind me in 2 weeks to renew the gym", now=NOW)
+    assert reply.say == "Okay, I'll remind you in 14 days to renew the gym."
 
 
 def test_cancelled_reminder_never_goes_off():
