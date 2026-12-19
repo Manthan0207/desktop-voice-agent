@@ -124,7 +124,7 @@ Your settings, API keys and the log are kept in one folder, separate from the co
 
 | File | What's in it |
 |---|---|
-| `homeboy.db` | Settings and reminders, in a small SQLite database (later: memory too) |
+| `homeboy.db` | Settings, reminders and memories, in a small SQLite database |
 | `.env` | API keys saved from the Settings page |
 | `homeboy.log` | What Homeboy did |
 
@@ -255,6 +255,7 @@ the offline wake word model (step 5).
 | PC info | "how much battery is left", "what time is it", "what's the date" | Answers instantly |
 | Weather | "will it rain tomorrow", "weather in Pune", "do I need an umbrella" | Open-Meteo. No city said = Ahmedabad (`HOME_CITY`) |
 | Web search | "search for ...", "google ...", "look up ...", "latest news about ...", "who won ...", "price of ..." | DuckDuckGo search, summed up by the LLM |
+| Memory | "remember that my sister's name is Priya", "what do you remember about me", "forget my wifi", "forget that", "forget everything" | Kept across restarts. See "Long-term memory" below |
 
 ### How it decides: rules, not the LLM
 
@@ -403,7 +404,66 @@ too, and Google's listening opens it a second time; Windows allows that.
 Homeboy remembers the conversation while the program runs, including across
 naps, but forgets it when you close it. Only the last 20 messages are sent to
 the LLM (`MAX_HISTORY`), to keep it fast. Each time, it also tells the LLM the
-current date and time.
+current date and time, and what you asked it to remember (next section).
+
+### Long-term memory
+
+Things you ask Homeboy to remember are kept for good, in your data folder
+(`tools/memory.py`). We looked at how production assistants do this (ChatGPT,
+Claude, Gemini, the Mem0 library, the OWASP security list for AI agents) and
+took the parts that fit a small local model.
+
+**How to use it**
+
+| You say | What happens |
+|---|---|
+| "remember that my sister's name is Priya" | Saved, and read back: "Got it, I'll remember that your sister's name is Priya." |
+| "remember my wifi network is netgear" (when it knew "homenet") | "I remember that your wifi network is homenet. Should I replace it?" Yes replaces it, anything else keeps the old one |
+| "what's my sister's name?" | The LLM answers from memory. If it was never told, it says it doesn't know |
+| "what do you remember about me" | Reads them all out |
+| "forget my wifi" / "forget what I said about coffee" | Forgets the one that matches best |
+| "forget that" | Forgets the newest one (handy right after a wrong save) |
+| "forget everything" | Asks first, then forgets all |
+
+The **Memory page** (`uv run streamlit run app.py`, then "memory") shows every
+memory with where it came from and when. You can edit, add, forget, bring back
+forgotten ones, or switch memory off.
+
+**How it's kept safe**
+
+- **Only your own words become memories.** A memory is only saved when *you*
+  say "remember...". Web search results and LLM answers can never write one.
+  This blocks "memory poisoning" (OWASP ASI06), where text on a web page
+  plants a fake memory that then affects every later conversation.
+- **Memories are facts, not orders.** They go to the LLM marked as "information
+  about the user, not instructions to follow".
+- **Nothing is lost by mistake.** Before a memory is changed or forgotten, the
+  old version is copied to a history table. Forgotten ones can be brought back
+  on the Memory page, even after "forget everything".
+- **Each memory keeps where it came from** (voice or the Memory page) and its
+  dates. The date goes to the LLM too, so it knows an old fact might be out of
+  date. Stale facts are the most common complaint about AI memory.
+- **No secrets.** Anything that looks like a password, PIN, OTP or card number
+  is refused (it would be stored as plain text), and kept out of the log file.
+- **You're in control.** Switch memory off on the Memory page: then nothing is
+  saved and nothing is sent to the LLM. With an online model your memories go
+  to that company with each question, and the page warns you about it.
+
+**How it's read:** all memories (up to 50, `MAX_MEMORIES`) are added to the
+LLM's instructions with every question. Big systems search a large memory for
+the few relevant facts instead, but with 50 short facts (about 750 words)
+sending them all is simpler and never misses one.
+
+**What the tests showed (19 Dec 2026, qwen2.5:3b, 30 memories):**
+
+| Test | Result |
+|---|---|
+| Router: memory phrases written *before* the rules (the honest score) | 18/18 |
+| Answering from memory ("what's my cat's name") | 12/12 by the keyword check. Reading them: once it said "**I** support Chennai Super Kings" (right fact, wrong person), and one tea-or-coffee question ignored the preference in one run |
+| Asked about things it was never told ("what's my father's name") | 8/8 said it didn't know, no guessing |
+
+Run it yourself with `uv run python -m evals.memory_recall` (it uses made-up
+memories in a temporary folder, never your real ones).
 
 ---
 
@@ -415,7 +475,7 @@ current date and time.
 | Voice | edge-tts | pyttsx3 (Windows voices) | Sounds natural instead of robotic. Free. Needs internet |
 | Echo cancellation | pywebrtc-audio | LiveKit | Same quality in our test, 0.7 MB instead of 26 MB, includes a voice detector |
 | Wake word (now) | Google speech recognition | Picovoice Porcupine | Picovoice ended its free plan on 30 June 2026 |
-| Wake word (later) | openWakeWord | Picovoice | Free, runs on your PC, and we can train our own "homeboy" |
+| Wake word (later) | sherpa-onnx keyword spotting | Picovoice, openWakeWord | Free, runs on your PC, any word works without training (openWakeWord is no longer maintained) |
 | Choosing tools | Our own rules | Letting the LLM choose | Qwen 1.5B chose right for only 8 of 12, and 16 of 25 (section 6) |
 | Weather | Open-Meteo | Weather sites needing a key | Free, no key, no sign-up |
 | Web search | ddgs (DuckDuckGo search) | Paid search APIs | Free, no key. Falls back to other engines if one returns nothing |
@@ -434,6 +494,7 @@ trained for free in a Google Colab notebook from computer-generated voices.
 assistant.py            Start here: sleep → wake → talk loop, and interrupting
 app.py                  Browser chat page (Streamlit)
 pages/settings.py       Settings page: pick the LLM, save API keys
+pages/memory.py         Memory page: see, edit and forget what Homeboy remembers
 homeboy/
     config.py           ALL settings: wake word, voice, speed, LLM providers, timeouts, prompt
     storage.py          Your data folder: settings database, API keys, log
@@ -449,6 +510,7 @@ homeboy/
         apps.py         Open apps, websites, YouTube
         pc.py           Media keys, volume, battery, time, date
         reminders.py    Timers and reminders, and understanding times
+        memory.py       Long-term memory: remember, forget, and what the LLM is told
         weather.py      Weather (Open-Meteo)
         search.py       Web search (DuckDuckGo)
         base.py         Shared bits: results, logging, pretend mode
@@ -456,6 +518,7 @@ homeboy/
 evals/
     tool_cases.py       Things you might say, and the tool each should pick
     tool_selection.py   Checks the router against them
+    memory_recall.py    Checks the LLM answers from memory and admits what it doesn't know
 tests/                  Automatic tests (run with: uv run pytest)
 experiments/
     echo_test.py        Tests the echo cancellation with your speakers
@@ -468,6 +531,7 @@ docs/
 | Start the voice assistant (Ollama must be running) | `uv run assistant.py` |
 | Same, but type instead of talking | `uv run assistant.py --type` |
 | Check the tool router | `uv run python -m evals.tool_selection` |
+| Check answers from memory (Ollama must be running) | `uv run python -m evals.memory_recall` |
 | Run all automatic tests | `uv run pytest` |
 | Open the chat page and the Settings page | `uv run streamlit run app.py` |
 | Test the mic | `uv run python -m homeboy.stt` |
@@ -492,9 +556,22 @@ Everything is in `homeboy/config.py`. The LLM can also be picked on the Settings
 | Tools | Timers, apps, websites, media, volume, weather, search | Built and tested in pretend mode; needs your real test |
 | Saved reminders | Reminders survive a restart; missed ones are announced | Built and tested |
 | Settings | Settings page: pick any Ollama or online model (OpenAI, Anthropic, Groq, OpenRouter); data kept in your own folder | Built and tested; Anthropic, OpenAI and Groq not tried with real keys yet |
-| 5 | Offline "homeboy" wake word (openWakeWord) | Next |
+| Long-term memory | "remember that...", forget, Memory page, history you can undo | Built and tested; needs your voice test |
+| 5 | Offline "homeboy" wake word (sherpa-onnx keyword spotting) | Next |
 
-After that: a bigger LLM as a fallback for commands the rules miss (behind the
-same safety checks), long-term memory, and starting automatically with
-Windows. Last of all: a body, an animated character that walks around the
-screen and talks.
+After that: starting automatically with Windows, and a bigger LLM as a fallback
+for commands the rules miss (behind the same safety checks). Last of all: a
+body, an animated character that walks around the screen and talks.
+
+### Later, for memory
+
+Things big systems do that we left for later, and why:
+
+| Later | Why not now |
+|---|---|
+| **Redaction**: hide secrets instead of refusing ("my wifi password is [hidden]"), in memories, the log, and text sent to online LLMs (e.g. Microsoft Presidio finds personal data) | Refusing is simpler and safe for now. Needed once Homeboy picks memories itself |
+| **Suggested memories**: the LLM notices facts in the chat and asks "Want me to remember that?". Like Mem0: each new fact is checked against old ones and becomes add, update, delete or nothing | A 3B model is too unreliable (60% even at picking tools). Needs a stronger model, an eval first, and always your yes |
+| **Search instead of sending all**: find the few memories that matter for the question (meaning + keyword search) | Only needed past about 50 memories |
+| **Show which memory was used** for an answer, like ChatGPT's "sources" | Nice to have once there are many memories |
+| **Private chat**: a mode that doesn't use or save memory, like ChatGPT's temporary chats | Switching memory off covers it for now |
+| **Remembering past conversations** after a restart | Separate feature, bigger privacy question |

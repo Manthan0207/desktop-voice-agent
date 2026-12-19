@@ -23,7 +23,7 @@ then "settings" in the sidebar). You can pick any Ollama model you've downloaded
 online one from OpenAI, Anthropic, Groq or OpenRouter with your own API key.
 Restart Homeboy after saving.
 
-Your settings, API keys and the log are kept in your own data folder, not in the project:
+Your settings, reminders, memories, API keys and the log are kept in your own data folder, not in the project:
 `C:\Users\<you>\AppData\Roaming\Homeboy` (set `HOMEBOY_DATA_DIR` to use another folder).
 
 ## Talking to it
@@ -43,6 +43,13 @@ It can also do things:
 - "how much battery is left", "what time is it"
 - "will it rain tomorrow", "weather in Pune" (no city = `HOME_CITY` in config)
 - "search for ...", "latest news about ...", "who won ..."
+- "remember that my sister's name is Priya", "what do you remember about me", "forget that"
+
+Memories are kept across restarts. See and edit them on the **Memory** page
+(`uv run streamlit run app.py`, then "memory" in the sidebar), or switch memory off there.
+Only what *you* say after "remember" is saved: web results and LLM answers never are,
+and passwords, PINs and card numbers are refused. More in
+[the guide](docs/HOW_IT_WORKS.md#long-term-memory).
 
 Commands are picked by simple rules, not the LLM (small models choose tools badly).
 See [section 6 of the guide](docs/HOW_IT_WORKS.md#6-tools-how-homeboy-does-things) for how it works and how it stays safe.
@@ -53,6 +60,7 @@ See [section 6 of the guide](docs/HOW_IT_WORKS.md#6-tools-how-homeboy-does-thing
 assistant.py        Start here: the voice assistant's main loop (sleep → wake → talk)
 app.py              The Streamlit chat page
 pages/settings.py   The Settings page: choose the LLM, save API keys
+pages/memory.py     The Memory page: see, edit and forget what Homeboy remembers
 homeboy/
     config.py       All settings: wake word, timeouts, voice speed, LLM providers, prompt
     storage.py      Where your data lives: settings database (SQLite), API keys, log
@@ -64,10 +72,11 @@ homeboy/
     llm.py          The brain: streams the LLM's answer sentence by sentence (Ollama, OpenAI, Anthropic, Groq, OpenRouter)
     phrases.py      Checks what you said: the wake word? goodbye? a clear yes?
     router.py       Picks the tool for a command (rules, no LLM)
-    tools/          The tools: apps, pc (media/volume/battery), reminders, weather, search
+    tools/          The tools: apps, pc (media/volume/battery), reminders, weather, search, memory
     wakeword.py     Offline wake word detector (Picovoice, unused for now)
 wakewords/          Wake word model files go here
-evals/              The router's test set: uv run python -m evals.tool_selection
+evals/              Test sets: uv run python -m evals.tool_selection (router),
+                    uv run python -m evals.memory_recall (answers from memory)
 tests/              Automatic tests: uv run pytest
 experiments/        Small test scripts, e.g. the echo cancellation test
 docs/               HOW_IT_WORKS.md: the plain-English guide
@@ -98,9 +107,22 @@ talking without hearing itself. It plays Homeboy's voice; stay quiet for 5 secon
 over it. Echo cancellation removes Homeboy's own voice from the microphone, and the script
 shows when Homeboy would have stopped to listen to you.
 
-## Planned: offline wake word
+## Planned
 
-`homeboy/wakeword.py` is an offline wake word detector that `assistant.py` uses if it starts.
-It is written for Picovoice Porcupine, but Picovoice ended its free tier on June 30, 2026,
-so it stays off (leave `PICOVOICE_ACCESS_KEY` empty). The plan is to swap it for a
-custom "homeboy" model trained with openWakeWord, which is free and runs on your PC.
+**Offline wake word.** `homeboy/wakeword.py` is an offline wake word detector that `assistant.py`
+uses if it starts. It is written for Picovoice Porcupine, but Picovoice ended its free tier on
+June 30, 2026, so it stays off (leave `PICOVOICE_ACCESS_KEY` empty). The plan is to swap it for
+sherpa-onnx keyword spotting, which is free, runs on your PC and needs no training.
+
+**Later, for memory** (details in [the guide](docs/HOW_IT_WORKS.md#later-for-memory)):
+
+- Redaction: hide secrets instead of refusing them, in memories, the log, and text sent to online LLMs.
+- Suggested memories: the LLM spots facts and asks "Want me to remember that?" (Mem0-style
+  add / update / delete / nothing), once a stronger model is available. Always with your yes.
+- Search memories instead of sending all of them, past about 50.
+- Show which memory an answer used.
+- A private chat mode that doesn't use or save memory.
+- Remembering past conversations after a restart.
+
+Also later: starting with Windows, an LLM fallback for commands the rules miss, and a
+character body.
