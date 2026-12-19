@@ -35,12 +35,14 @@ It is built from five parts, like a person:
         └────────────────────────────┘
 ```
 
-1. **Sleeping.** Homeboy listens all the time. Everything it hears is sent to
-   Google and turned into text. If the text contains "homeboy", it wakes up.
-   Otherwise it ignores it and keeps listening.
-2. **Awake.** If you only said "homeboy", it says "Yo, what's up?" and waits for
-   your question. If you said "homeboy, what time is it", it already has the
-   question and goes straight on.
+1. **Sleeping.** Homeboy listens all the time, but **on your PC only**: a small
+   offline model (`wakeword.py`) listens for "homeboy". Nothing is sent anywhere
+   until you say it. When it hears it, it beeps.
+2. **Awake.** After the beep, ask your question. Only now does your voice go to
+   Google to be turned into text.
+   (If the offline model can't start, Homeboy falls back to the old way: everything
+   it hears goes to Google to spot "homeboy", and you can say "homeboy, what time
+   is it" in one go.)
 3. **Thinking.** First the **router** checks if it's a command for a tool
    ("open Spotify", "set a timer for 5 minutes"). If so, the tool does it
    (section 6). If not, your question, plus the recent conversation, goes to
@@ -133,6 +135,39 @@ your data, and personal files can't end up in git. SQLite saves each change
 completely or not at all, so a crash can't leave a half-written file.
 To keep the data somewhere else (for example a mounted volume in a container),
 set `HOMEBOY_DATA_DIR`.
+
+---
+
+### The offline wake word
+
+`wakeword.py` uses **sherpa-onnx keyword spotting** with a ready-made English
+model (about 5 MB, trained by the sherpa-onnx team on 10,000 hours of English).
+There's **nothing to train**: we give it the wake word as text, it splits the
+word into sounds (`homeboy` → `▁HOME B O Y`) and listens for those sounds.
+So any English word works: change `WAKE_SPELLINGS` in `config.py` and restart.
+It listens for "homeboy" and "home boy".
+
+The model downloads once, on first start, into your data folder (`wakeword-model`).
+It uses about 3% of one CPU core.
+
+**What the test showed (20 Dec 2026):** six computer voices (Indian, US, UK and
+Australian English) said 4 phrases with "homeboy", and 9 sentences that only
+sound close ("the boy went home", "homework is done", a long news sentence
+about homes).
+
+| `WAKE_THRESHOLD` | Heard "homeboy" | Woke up by mistake |
+|---|---|---|
+| 0.15 or 0.25 (we use 0.25) | 24/24 | 0/54 |
+| 0.35 | 20 to 22/24 | 0/54 |
+
+Computer voices are clean. Your own voice, a fan or the TV will be harder, so
+the real test is yours: `uv run python -m homeboy.wakeword` prints each time it
+hears the word. If it misses you, lower `WAKE_THRESHOLD`; if it wakes by
+mistake, raise it.
+
+**For later:** saying "homeboy, what time is it" in one breath. Right now you say
+"homeboy", wait for the beep, then ask, because the words right after the wake
+word aren't kept.
 
 ---
 
@@ -236,7 +271,8 @@ Run `uv run python -m experiments.echo_test` for that.
 On very loud speakers, Bluetooth speakers or echoey rooms, some echo can get
 through. The backup: saying the wake word "homeboy" always interrupts.
 Homeboy never says its own name, so its own echo can't trigger it. This needs
-the offline wake word model (step 5).
+the offline wake word model, which now exists, but listening for it *while
+Homeboy talks* isn't built yet.
 
 ---
 
@@ -474,8 +510,7 @@ memories in a temporary folder, never your real ones).
 | Brain | Ollama + `qwen2.5:3b` | OpenRouter free models | Runs on your PC, free, private. The 3B model writes about 13 tokens a second on this laptop, faster than speech. Answers are simpler, though. Online models (OpenAI, Anthropic, Groq, OpenRouter) are one click away on the Settings page |
 | Voice | edge-tts | pyttsx3 (Windows voices) | Sounds natural instead of robotic. Free. Needs internet |
 | Echo cancellation | pywebrtc-audio | LiveKit | Same quality in our test, 0.7 MB instead of 26 MB, includes a voice detector |
-| Wake word (now) | Google speech recognition | Picovoice Porcupine | Picovoice ended its free plan on 30 June 2026 |
-| Wake word (later) | sherpa-onnx keyword spotting | Picovoice, openWakeWord | Free, runs on your PC, any word works without training (openWakeWord is no longer maintained) |
+| Wake word | sherpa-onnx keyword spotting (offline) | Picovoice Porcupine, openWakeWord, Google | Free, runs on your PC, any word works without training. Picovoice ended its free plan on 30 June 2026; openWakeWord is no longer maintained. Google (the old way) sent everything it heard online. Google stays as the fallback |
 | Choosing tools | Our own rules | Letting the LLM choose | Qwen 1.5B chose right for only 8 of 12, and 16 of 25 (section 6) |
 | Weather | Open-Meteo | Weather sites needing a key | Free, no key, no sign-up |
 | Web search | ddgs (DuckDuckGo search) | Paid search APIs | Free, no key. Falls back to other engines if one returns nothing |
@@ -514,11 +549,12 @@ homeboy/
         weather.py      Weather (Open-Meteo)
         search.py       Web search (DuckDuckGo)
         base.py         Shared bits: results, logging, pretend mode
-    wakeword.py         Offline wake word (Picovoice, off for now)
+    wakeword.py         Offline wake word: hears "homeboy" on your PC (sherpa-onnx)
 evals/
     tool_cases.py       Things you might say, and the tool each should pick
     tool_selection.py   Checks the router against them
     memory_recall.py    Checks the LLM answers from memory and admits what it doesn't know
+    wake_word.py        Checks the wake word is heard, and sound-alikes don't wake it
 tests/                  Automatic tests (run with: uv run pytest)
 experiments/
     echo_test.py        Tests the echo cancellation with your speakers
@@ -532,6 +568,8 @@ docs/
 | Same, but type instead of talking | `uv run assistant.py --type` |
 | Check the tool router | `uv run python -m evals.tool_selection` |
 | Check answers from memory (Ollama must be running) | `uv run python -m evals.memory_recall` |
+| Check the wake word (computer voices) | `uv run python -m evals.wake_word` |
+| Test the wake word with your own voice | `uv run python -m homeboy.wakeword` |
 | Run all automatic tests | `uv run pytest` |
 | Open the chat page and the Settings page | `uv run streamlit run app.py` |
 | Test the mic | `uv run python -m homeboy.stt` |
@@ -557,7 +595,7 @@ Everything is in `homeboy/config.py`. The LLM can also be picked on the Settings
 | Saved reminders | Reminders survive a restart; missed ones are announced | Built and tested |
 | Settings | Settings page: pick any Ollama or online model (OpenAI, Anthropic, Groq, OpenRouter); data kept in your own folder | Built and tested; Anthropic, OpenAI and Groq not tried with real keys yet |
 | Long-term memory | "remember that...", forget, Memory page, history you can undo | Built and tested; needs your voice test |
-| 5 | Offline "homeboy" wake word (sherpa-onnx keyword spotting) | Next |
+| 5 | Offline "homeboy" wake word (sherpa-onnx keyword spotting) | Built; 24/24 heard and 0/54 false wakes with computer voices; needs your voice test |
 
 After that: starting automatically with Windows, and a bigger LLM as a fallback
 for commands the rules miss (behind the same safety checks). Last of all: a

@@ -28,8 +28,7 @@ Your settings, reminders, memories, API keys and the log are kept in your own da
 
 ## Talking to it
 
-- "homeboy" → "Yo, what's up?" → "what's the weather like for a run today?"
-- Or in one go: "homeboy, what's the weather like for a run today?"
+- "homeboy" → *beep* → "what's the weather like for a run today?"
 - Keep asking follow-ups without saying the wake word again.
 - While Homeboy is answering, just talk over it to interrupt. It stops and answers what you just said.
   (Pressing any key in its terminal window also works.)
@@ -73,10 +72,10 @@ homeboy/
     phrases.py      Checks what you said: the wake word? goodbye? a clear yes?
     router.py       Picks the tool for a command (rules, no LLM)
     tools/          The tools: apps, pc (media/volume/battery), reminders, weather, search, memory
-    wakeword.py     Offline wake word detector (Picovoice, unused for now)
-wakewords/          Wake word model files go here
+    wakeword.py     Offline wake word: hears "homeboy" on your PC (sherpa-onnx)
 evals/              Test sets: uv run python -m evals.tool_selection (router),
-                    uv run python -m evals.memory_recall (answers from memory)
+                    uv run python -m evals.memory_recall (answers from memory),
+                    uv run python -m evals.wake_word (wake word)
 tests/              Automatic tests: uv run pytest
 experiments/        Small test scripts, e.g. the echo cancellation test
 docs/               HOW_IT_WORKS.md: the plain-English guide
@@ -90,7 +89,7 @@ Each file in `homeboy/` can be run on its own to test that one part, for example
 
 | Stage | Runs | File |
 |---|---|---|
-| Waiting for "homeboy" | Cloud (Google) | `stt.py` + `phrases.py` |
+| Waiting for "homeboy" | Local (sherpa-onnx) | `wakeword.py` |
 | Understanding your question | Cloud (Google) | `stt.py` |
 | Thinking | Local (Ollama, `qwen2.5:3b`) | `llm.py` |
 | Talking back | Cloud (Microsoft Edge voices) | `tts.py` + `speaker.py` |
@@ -98,7 +97,11 @@ Each file in `homeboy/` can be run on its own to test that one part, for example
 Homeboy starts speaking as soon as the first sentence of the answer is ready,
 and turns the next sentence into audio while the current one plays.
 
-While asleep, Homeboy sends what it hears to Google to spot the word "homeboy".
+While asleep, nothing leaves your PC: a small offline model listens for "homeboy"
+(it downloads once, about 5 MB, on first start). Only your question after the beep
+goes to Google. If the offline model can't start, Homeboy falls back to sending what
+it hears to Google to spot the wake word. Test it with your voice:
+`uv run python -m homeboy.wakeword`.
 
 ## Experiments
 
@@ -109,10 +112,7 @@ shows when Homeboy would have stopped to listen to you.
 
 ## Planned
 
-**Offline wake word.** `homeboy/wakeword.py` is an offline wake word detector that `assistant.py`
-uses if it starts. It is written for Picovoice Porcupine, but Picovoice ended its free tier on
-June 30, 2026, so it stays off (leave `PICOVOICE_ACCESS_KEY` empty). The plan is to swap it for
-sherpa-onnx keyword spotting, which is free, runs on your PC and needs no training.
+**Wake word:** saying "homeboy, what time is it" in one breath, without waiting for the beep.
 
 **Later, for memory** (details in [the guide](docs/HOW_IT_WORKS.md#later-for-memory)):
 
