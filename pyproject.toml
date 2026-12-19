@@ -7,9 +7,11 @@ requires-python = ">=3.12"
 dependencies = [
     "ddgs>=9.16.1",
     "edge-tts>=7.4.2",
+    "langchain-anthropic>=1.9.1",
     "langchain-openai>=1.6.0",
     "miniaudio>=1.73",
     "numpy>=2.5.3",
+    "platformdirs>=4.16.0",
     "pvporcupine>=4.0.3",
     "pyaudio>=0.2.14",
     "pycaw>=20260927",

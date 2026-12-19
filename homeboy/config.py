@@ -1,15 +1,21 @@
 """All of Homeboy's settings in one place.
 
 Want to change how Homeboy behaves? Start here.
-Secret keys are not written here: they are read from the .env file.
+A few settings can also be changed on the Settings page (uv run streamlit run app.py).
+Those are saved in your data folder (see storage.py) and win over the defaults here.
+Secret keys are not written here: they are read from .env files.
 """
 import os
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-# Read the keys from .env into environment variables.
+from homeboy import storage
+
+# Read the API keys into environment variables: first the project's .env,
+# then the one in your data folder (keys saved from the Settings page win).
 load_dotenv(override=True)
+load_dotenv(storage.keys_file(), override=True)
 
 PROJECT_FOLDER = Path(__file__).parent.parent
 
@@ -61,22 +67,30 @@ SPEECH_RATE = "+5%"
 
 # ---------- LLM (the brain) ----------
 
-# Which LLM to use:
-#   "ollama"     = runs on your PC. Free, private, no internet needed. (Start the Ollama app first.)
-#   "openrouter" = runs online. Smarter models, but slower and needs a key.
-LLM_PROVIDER = "ollama"
+# The LLMs Homeboy can use. Ollama runs on your PC; the others run online and need a key.
+#   url:      where its API is (Anthropic doesn't need one, it has its own library)
+#   key_name: the name of its API key in the .env file
+PROVIDERS = {
+    "ollama": {"label": "Ollama (on your PC, free, private)",
+               "url": "http://localhost:11434/v1", "key_name": ""},
+    "openai": {"label": "OpenAI (ChatGPT models)",
+               "url": "https://api.openai.com/v1", "key_name": "OPENAI_API_KEY"},
+    "anthropic": {"label": "Anthropic (Claude models)",
+                  "url": "", "key_name": "ANTHROPIC_API_KEY"},
+    "groq": {"label": "Groq (fast, has a free tier)",
+             "url": "https://api.groq.com/openai/v1", "key_name": "GROQ_API_KEY"},
+    "openrouter": {"label": "OpenRouter (many models, some free)",
+                   "url": "https://openrouter.ai/api/v1", "key_name": "OPENROUTER_API_KEY"},
+}
 
-# Ollama settings
-OLLAMA_URL = "http://localhost:11434/v1"
-OLLAMA_MODEL = "qwen2.5:3b"
-# How long Ollama keeps the model in memory after the last question.
+# Which LLM to use, and which of its models. Pick them on the Settings page;
+# these are the defaults until you do.
+LLM_PROVIDER = storage.get_setting("llm_provider", "ollama")
+LLM_MODEL = storage.get_setting("llm_model", "qwen2.5:3b")
+
+# Ollama only: how long it keeps the model in memory after the last question.
 # Loading it again takes a few extra seconds, but while loaded it uses about 2.2 GB of RAM.
 OLLAMA_KEEP_ALIVE = "30m"
-
-# OpenRouter settings
-OPENROUTER_URL = "https://openrouter.ai/api/v1"
-OPENROUTER_MODEL = "openrouter/free"
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 
 # How many past messages the LLM sees. Older ones are left out.
 MAX_HISTORY = 20
@@ -151,7 +165,7 @@ WEBSITES = {
 }
 
 # Everything Homeboy does (commands it understood, apps it opened) is written here.
-LOG_FILE = PROJECT_FOLDER / "homeboy.log"
+LOG_FILE = storage.DATA_FOLDER / "homeboy.log"
 
 
 # ---------- Offline wake word (Picovoice, unused for now) ----------

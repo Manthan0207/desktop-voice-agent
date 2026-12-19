@@ -1,11 +1,16 @@
 """The brain: send the conversation to an LLM and get a reply back.
 
-Works with a local model through Ollama, or an online one through OpenRouter.
-Pick which one in config.py (LLM_PROVIDER).
+Works with a local model through Ollama, or an online one (OpenAI, Anthropic,
+Groq, OpenRouter). Pick one on the Settings page, or see PROVIDERS in config.py.
 """
+import os
 import re
+import time
 from datetime import datetime
 
+import requests
+from langchain_anthropic import ChatAnthropic
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
@@ -21,38 +26,104 @@ SENTENCE_END = re.compile(
 )
 
 
-def create_llm() -> ChatOpenAI:
-    """Connect to the LLM chosen in config.py.
+def create_llm(provider: str, model: str) -> BaseChatModel:
+    """Connect to an LLM. provider is a name from config.PROVIDERS.
 
-    Ollama and OpenRouter both speak the same language as the OpenAI API,
-    so ChatOpenAI works for both. Only the address and model change.
+    Ollama, OpenAI, Groq and OpenRouter all speak the OpenAI API, so ChatOpenAI
+    works for all of them: only the address, key and model change.
+    Anthropic has its own API, so it uses ChatAnthropic. Both work the same way
+    for us (.stream() and .invoke()), so the rest of this file doesn't care which.
     """
-    if config.LLM_PROVIDER == "ollama":
+    if provider not in config.PROVIDERS:
+        raise ValueError(f"Unknown LLM provider: {provider!r}")
+    settings = config.PROVIDERS[provider]
+
+    if provider == "ollama":
         return ChatOpenAI(
-            base_url=config.OLLAMA_URL,
+            base_url=settings["url"],
             api_key="ollama",  # Ollama doesn't check the key, but one must be given
-            model=config.OLLAMA_MODEL,
+            model=model,
             timeout=60,
             max_retries=1,
             # Tell Ollama to keep the model loaded, so the next answer starts fast.
             extra_body={"keep_alive": config.OLLAMA_KEEP_ALIVE},
         )
 
-    if config.LLM_PROVIDER == "openrouter":
-        if not config.OPENROUTER_API_KEY:
-            raise RuntimeError("OPENROUTER_API_KEY is missing. Add it to the .env file.")
-        return ChatOpenAI(
-            base_url=config.OPENROUTER_URL,
-            api_key=config.OPENROUTER_API_KEY,
-            model=config.OPENROUTER_MODEL,
-            timeout=30,
-            max_retries=1,
-        )
+    key = os.getenv(settings["key_name"], "")
+    if not key:
+        raise RuntimeError(f"{settings['key_name']} is missing. Add it on the Settings page.")
 
-    raise ValueError(f"Unknown LLM_PROVIDER in config.py: {config.LLM_PROVIDER!r}")
+    if provider == "anthropic":
+        # max_tokens covers the model's thinking too, so leave room beyond the short answer.
+        return ChatAnthropic(model=model, api_key=key, max_tokens=4096, timeout=60, max_retries=1)
+
+    return ChatOpenAI(base_url=settings["url"], api_key=key, model=model, timeout=60, max_retries=1)
 
 
-llm = create_llm()
+# Model names with these words are for pictures, sound or search, not for chatting.
+NOT_CHAT_MODELS = ("embed", "whisper", "tts", "dall-e", "image", "audio", "realtime",
+                   "transcribe", "moderation", "guard", "search")
+
+
+def list_models(provider: str) -> list[str]:
+    """Ask a provider which models it has. For Ollama: the ones you've downloaded.
+
+    Raises an error if the provider can't be reached or the key is wrong.
+    """
+    settings = config.PROVIDERS[provider]
+
+    if provider == "ollama":
+        # Ollama's own address for its list (not the OpenAI-style one).
+        reply = requests.get("http://localhost:11434/api/tags", timeout=5)
+        reply.raise_for_status()
+        names = [model["name"] for model in reply.json()["models"]]
+        return only_chat_models(names)
+
+    key = os.getenv(settings["key_name"], "")
+    if not key:
+        raise RuntimeError(f"Add your {settings['key_name']} first.")
+
+    if provider == "anthropic":
+        reply = requests.get("https://api.anthropic.com/v1/models", params={"limit": 1000}, timeout=15,
+                             headers={"x-api-key": key, "anthropic-version": "2023-06-01"})
+    else:
+        reply = requests.get(settings["url"] + "/models", timeout=15,
+                             headers={"Authorization": f"Bearer {key}"})
+    if reply.status_code in (401, 403):
+        raise RuntimeError(f"{provider} refused the key. Check that {settings['key_name']} is right.")
+    reply.raise_for_status()
+    names = [model["id"] for model in reply.json()["data"]]
+    return only_chat_models(names)
+
+
+def only_chat_models(names: list[str]) -> list[str]:
+    """Leave out models for pictures, sound or search, and sort the rest."""
+    return sorted(name for name in names if not any(word in name.lower() for word in NOT_CHAT_MODELS))
+
+
+def try_model(provider: str, model: str) -> tuple[str, float]:
+    """Send a tiny question to check a model works. Returns (its reply, seconds taken).
+
+    Raises an error if it doesn't work (wrong key, unknown model, no internet...).
+    """
+    start = time.time()
+    reply = create_llm(provider, model).invoke([HumanMessage(content="Say hi in five words.")])
+    return reply.text, time.time() - start
+
+
+_llm = None  # the LLM chosen in settings, connected the first time it's needed
+
+
+def chosen_llm() -> BaseChatModel:
+    """The LLM picked on the Settings page (or the default in config.py).
+
+    We connect on first use, not when this file is imported, so the Settings page
+    still opens when a key is missing (that's where you'd fix it).
+    """
+    global _llm
+    if _llm is None:
+        _llm = create_llm(config.LLM_PROVIDER, config.LLM_MODEL)
+    return _llm
 
 
 # Added to the user's question when a tool looked something up for it.
@@ -107,8 +178,8 @@ def stream_reply(history: list[tuple[str, str]], facts: str = ""):
     said_anything = False
 
     try:
-        for piece in llm.stream(build_messages(history, facts)):
-            text_so_far += str(piece.content)
+        for piece in chosen_llm().stream(build_messages(history, facts)):
+            text_so_far += piece.text  # only the answer's text (some models also send their thinking)
 
             # Hand out every complete sentence we have so far.
             while True:
@@ -146,12 +217,12 @@ def warm_up() -> None:
     """Load the model now, so the first real question doesn't wait for it.
 
     Ollama needs a few seconds to load a model into memory the first time.
-    Online models (OpenRouter) don't need this.
+    Online models don't need this.
     """
     if config.LLM_PROVIDER != "ollama":
         return
     try:
-        llm.invoke("hi")
+        chosen_llm().invoke("hi")
     except Exception as error:
         print(f"[llm] warm up failed: {error}")
 

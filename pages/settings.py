@@ -1,0 +1,71 @@
+"""Settings page: choose which LLM Homeboy uses. Opens with the chat page:
+
+    uv run streamlit run app.py      (then click "settings" in the sidebar)
+
+Your choice is saved in your data folder (see homeboy/storage.py), and API keys
+in the .env file there. Restart Homeboy after saving so it uses the new model.
+"""
+import streamlit as st
+
+from homeboy import config, storage
+from homeboy.llm import list_models, try_model
+
+st.set_page_config(page_title="Homeboy Settings", page_icon="⚙️")
+st.title("Settings")
+st.subheader("Brain (LLM)")
+
+# What's saved now. Read from storage each time, since this page re-runs after every click.
+saved_provider = storage.get_setting("llm_provider", config.LLM_PROVIDER)
+saved_model = storage.get_setting("llm_model", config.LLM_MODEL)
+
+# 1. Which provider.
+names = list(config.PROVIDERS)
+provider = st.selectbox(
+    "Provider",
+    names,
+    index=names.index(saved_provider) if saved_provider in names else 0,
+    format_func=lambda name: config.PROVIDERS[name]["label"],
+)
+key_name = config.PROVIDERS[provider]["key_name"]
+
+# 2. Its API key (online providers only). We never show a saved key, only its last 4 letters.
+if key_name:
+    st.warning(f"With {provider}, what you say to Homeboy is sent to {provider}'s servers, "
+               "and they may charge you per question.")
+    hint = storage.key_hint(key_name)
+    st.caption(f"{key_name}: saved ✓ ({hint})" if hint else f"{key_name}: not saved yet")
+    new_key = st.text_input("API key", type="password", placeholder="Paste a new key to save it")
+    if st.button("Save key") and new_key.strip():
+        storage.save_key(key_name, new_key.strip())
+        st.success("Key saved.")
+        st.rerun()
+
+# 3. Which model. The list comes from the provider itself, so new models show up on their own.
+try:
+    models = list_models(provider)
+except Exception as error:
+    models = []
+    st.error(f"Couldn't get the list of models: {error}")
+
+if models:
+    current = saved_model if provider == saved_provider else None
+    model = st.selectbox("Model", models, index=models.index(current) if current in models else 0)
+
+    left, right = st.columns(2)
+
+    # 4. Try it before saving.
+    if left.button("Test", use_container_width=True):
+        with st.spinner(f"Asking {model}..."):
+            try:
+                reply, seconds = try_model(provider, model)
+                st.success(f"It works ({seconds:.1f} s): {reply}")
+            except Exception as error:
+                st.error(f"It didn't work: {error}")
+
+    # 5. Save the choice.
+    if right.button("Save", type="primary", use_container_width=True):
+        storage.save_setting("llm_provider", provider)
+        storage.save_setting("llm_model", model)
+        st.success(f"Saved: {provider} / {model}. Restart Homeboy to use it.")
+
+st.caption(f"Your settings are kept in {storage.DATA_FOLDER}")
