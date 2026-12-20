@@ -29,6 +29,7 @@ Your settings, reminders, memories, API keys and the log are kept in your own da
 ## Talking to it
 
 - "homeboy" → *beep* → "what's the weather like for a run today?"
+- Or in one go: "homeboy, what's the weather like for a run today?"
 - Keep asking follow-ups without saying the wake word again.
 - While Homeboy is answering, just talk over it to interrupt. It stops and answers what you just said.
   (Pressing any key in its terminal window also works.)
@@ -98,8 +99,8 @@ Homeboy starts speaking as soon as the first sentence of the answer is ready,
 and turns the next sentence into audio while the current one plays.
 
 While asleep, nothing leaves your PC: a small offline model listens for "homeboy"
-(it downloads once, about 5 MB, on first start). Only your question after the beep
-goes to Google. If the offline model can't start, Homeboy falls back to sending what
+(it downloads once, about 5 MB, on first start). It beeps, records what you say with
+it, and only that question goes to Google. If the offline model can't start, Homeboy falls back to sending what
 it hears to Google to spot the wake word. Test it with your voice:
 `uv run python -m homeboy.wakeword`.
 
@@ -112,7 +113,17 @@ shows when Homeboy would have stopped to listen to you.
 
 ## Planned
 
-**Wake word:** saying "homeboy, what time is it" in one breath, without waiting for the beep.
+In order (details in [the guide](docs/HOW_IT_WORKS.md#whats-next-in-order)):
+
+1. **Speech to text on your PC** instead of Google. The wake word and the question then come
+   from the same audio, so Homeboy knows exactly where "homeboy" ends, like Alexa does, and
+   Google can't mishear it ("Mumbai what time is it"). Measured against Google first.
+2. **Start with Windows**, plus a tray icon.
+3. **Small fixes**: rounder times in the reminder list; keep what you say out of the log.
+4. **Voice on your PC** (Piper or Kokoro), optional: with step 1, Homeboy works fully offline.
+5. **An LLM fallback** for commands the rules miss, once a stronger model is available.
+6. **The rest of the memory list** (below).
+7. **A character body**, last of all.
 
 **Later, for memory** (details in [the guide](docs/HOW_IT_WORKS.md#later-for-memory)):
 
@@ -123,6 +134,3 @@ shows when Homeboy would have stopped to listen to you.
 - Show which memory an answer used.
 - A private chat mode that doesn't use or save memory.
 - Remembering past conversations after a restart.
-
-Also later: starting with Windows, an LLM fallback for commands the rules miss, and a
-character body.

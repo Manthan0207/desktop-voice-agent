@@ -38,11 +38,12 @@ It is built from five parts, like a person:
 1. **Sleeping.** Homeboy listens all the time, but **on your PC only**: a small
    offline model (`wakeword.py`) listens for "homeboy". Nothing is sent anywhere
    until you say it. When it hears it, it beeps.
-2. **Awake.** After the beep, ask your question. Only now does your voice go to
-   Google to be turned into text.
+2. **Awake.** It records what you say with the wake word, so "homeboy, what time
+   is it" works in one go, and so does "homeboy" … *beep* … "what time is it".
+   Only that recording goes to Google to be turned into text. If you only said
+   "homeboy", it waits for your question.
    (If the offline model can't start, Homeboy falls back to the old way: everything
-   it hears goes to Google to spot "homeboy", and you can say "homeboy, what time
-   is it" in one go.)
+   it hears goes to Google to spot "homeboy".)
 3. **Thinking.** First the **router** checks if it's a command for a tool
    ("open Spotify", "set a timer for 5 minutes"). If so, the tool does it
    (section 6). If not, your question, plus the recent conversation, goes to
@@ -165,9 +166,23 @@ the real test is yours: `uv run python -m homeboy.wakeword` prints each time it
 hears the word. If it misses you, lower `WAKE_THRESHOLD`; if it wakes by
 mistake, raise it.
 
-**For later:** saying "homeboy, what time is it" in one breath. Right now you say
-"homeboy", wait for the beep, then ask, because the words right after the wake
-word aren't kept.
+**Saying it in one breath.** After the wake word, the detector keeps recording
+from the same mic until you've been quiet for 0.8 seconds (or 5 seconds if you
+never start). A voice detector (the same one barge-in uses) tells talking from
+room noise. That recording becomes the question.
+
+One surprise from testing: the detector notices "homeboy" a moment late, when
+the next word has already started. So we also keep the last 0.4 seconds before
+that moment:
+
+| Kept from before | What Google heard (9 recordings) |
+|---|---|
+| nothing | "time is it", and 3 came back empty: the first word was cut off |
+| 0.2 or 0.4 seconds (we use 0.4) | 9/9 exactly right ("what time is it") |
+| 1.5 seconds | "homeboy" came back as "**Mumbai** what time is it" for one voice |
+
+With 0.4 seconds, `uv run python -m evals.wake_word` gets 18/18 questions exactly
+right: in one breath, with a pause after "homeboy", and with nothing after it.
 
 ---
 
@@ -595,11 +610,23 @@ Everything is in `homeboy/config.py`. The LLM can also be picked on the Settings
 | Saved reminders | Reminders survive a restart; missed ones are announced | Built and tested |
 | Settings | Settings page: pick any Ollama or online model (OpenAI, Anthropic, Groq, OpenRouter); data kept in your own folder | Built and tested; Anthropic, OpenAI and Groq not tried with real keys yet |
 | Long-term memory | "remember that...", forget, Memory page, history you can undo | Built and tested; needs your voice test |
-| 5 | Offline "homeboy" wake word (sherpa-onnx keyword spotting) | Built; 24/24 heard and 0/54 false wakes with computer voices; needs your voice test |
+| 5 | Offline "homeboy" wake word (sherpa-onnx keyword spotting), and "homeboy, what time is it" in one breath | Built; 24/24 heard, 0/54 false wakes, 18/18 questions exactly right with computer voices; needs your voice test |
 
-After that: starting automatically with Windows, and a bigger LLM as a fallback
-for commands the rules miss (behind the same safety checks). Last of all: a
-body, an animated character that walks around the screen and talks.
+### What's next, in order
+
+| # | Step | Why |
+|---|---|---|
+| 6 | **Speech to text on your PC** (sherpa-onnx or Whisper) instead of Google | Fixes the wake word problem the way Alexa does: the wake word and the question come from the same audio, so we know exactly where "homeboy" ends and Google can't mishear it ("**Mumbai** what time is it"). Also works without internet. We measure it against Google on the same recordings first, and only switch if it hears as well. Google stays as a fallback |
+| 7 | **Start with Windows**, plus a tray icon (Settings, Memory, mute the mic, quit) | So it's always there, like a real product |
+| 8 | **Small fixes**: reminder list says "in 2 hours", not "in 1 hour 59 minutes and 52 seconds"; keep what you say out of `homeboy.log` (the first piece of redaction) | Polish and privacy |
+| 9 | **Voice on your PC** (Piper or Kokoro) instead of Microsoft Edge voices, optional | With step 6, Homeboy works fully offline. Only if it sounds good enough |
+| 10 | **A bigger LLM as a fallback** for commands the rules miss, behind the same safety checks | Needs a stronger model than the 3B one (it picked the right tool only 60% of the time) |
+| 11 | **The rest of the memory list** (below) | Most need a stronger model or more memories first |
+| 12 | **A body**: an animated character that walks around the screen and talks | Last of all |
+
+All along: your own tests with your voice (echo, barge-in, tools, memory, wake
+word, the Settings page with real keys). Every mistake you find becomes a test
+case.
 
 ### Later, for memory
 
