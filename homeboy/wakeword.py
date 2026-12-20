@@ -156,12 +156,14 @@ class WakeWordDetector:
         quiet_levels = deque(maxlen=300)          # loudness of the last 30 seconds, for the room's noise
 
         # 1. Wait for the wake word.
+        woke_up = False
         for chunk in chunks:
             before.append(chunk)
             quiet_levels.append(loudness_db(chunk))
             if self.heard(listening, chunk.astype(np.float32) / 32768):
+                woke_up = True
                 break
-        else:
+        if not woke_up:
             return b""  # the sound ran out (only happens in tests)
         if on_heard:
             on_heard()

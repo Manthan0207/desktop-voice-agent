@@ -47,6 +47,11 @@ def load_offline_detector():
         return None
 
 
+def beep_in_background() -> None:
+    """Beep without waiting for it to finish, so the mic keeps recording meanwhile."""
+    threading.Thread(target=winsound.Beep, args=(880, 120), daemon=True).start()
+
+
 def question_in(recording: bytes) -> str:
     """Turn the offline detector's recording ("homeboy, what time is it") into
     the question ("what time is it"). "" if only the wake word was said."""
@@ -66,8 +71,7 @@ def wait_for_wake_word(detector) -> str:
     # Offline detector: it beeps the moment it hears the wake word, and records
     # what's said with it ("homeboy, what time is it" in one breath works).
     if detector is not None:
-        beep = lambda: threading.Thread(target=winsound.Beep, args=(880, 120), daemon=True).start()
-        return question_in(detector.wait(on_heard=beep))
+        return question_in(detector.wait(on_heard=beep_in_background))
 
     # Google: transcribe everything we hear and look for "homeboy" in it.
     while True:
