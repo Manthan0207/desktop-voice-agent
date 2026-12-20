@@ -102,3 +102,83 @@ def test_forget_everything_asks_first():
     assert speaker.said == ["Forget everything I remember about you?", "Okay, I won't."]
     assert len(memory.all_memories()) == 1
     memory.forget_all()
+
+
+# ----- Commands the LLM picks -----
+
+def test_llm_picks_are_asked_first(monkeypatch):
+    monkeypatch.setattr(assistant.config, "LLM_ACTS_WITHOUT_ASKING", False)
+    command = assistant.command_from_llm({"name": "open", "args": {"name": "spotify"}})
+    assert command.tool == "open" and command.details == {"name": "spotify"}
+    assert command.unsure
+
+
+def test_llm_picks_can_be_trusted_if_switched_on(monkeypatch):
+    monkeypatch.setattr(assistant.config, "LLM_ACTS_WITHOUT_ASKING", True)
+    assert not assistant.command_from_llm({"name": "open", "args": {"name": "spotify"}}).unsure
+
+
+def test_llm_picks_that_dont_fit_are_dropped():
+    assert assistant.command_from_llm({"name": "open", "args": {}}) is None                 # input missing
+    assert assistant.command_from_llm({"name": "open", "args": {"app": "x"}}) is None       # wrong input
+    assert assistant.command_from_llm({"name": "delete_files", "args": {}}) is None         # no such tool
+
+
+def test_cancelling_all_always_asks_even_when_trusted(monkeypatch):
+    monkeypatch.setattr(assistant.config, "LLM_ACTS_WITHOUT_ASKING", True)
+    speaker = SilentSpeaker()
+    command = assistant.command_from_llm({"name": "reminder_cancel", "args": {"kind": "timer", "every": True}})
+    assistant.use_tool(command, [], speaker, hear=lambda **_: "no")
+    assert speaker.said == ["Cancel your timers?", "Okay, I won't."]
+
+
+def test_the_question_says_the_exact_action():
+    speaker = SilentSpeaker()
+    command = assistant.command_from_llm({"name": "mute", "args": {"on": True}})
+    assistant.use_tool(command, [], speaker, hear=lambda **_: "no")
+    assert speaker.said[0] == "Turn mute on?"
+
+
+def test_conversation_llm_pick_then_yes(monkeypatch):
+    # "skip this one" -> no rule -> the LLM picks the next key -> "Press the next key?" -> "yes"
+    def fake_answer(history, speaker, facts="", picked=None):
+        if picked is not None:
+            picked.append({"name": "media", "args": {"button": "next"}})
+        return "", ""
+    monkeypatch.setattr(assistant, "answer_out_loud", fake_answer)
+    monkeypatch.setattr(assistant, "understand", lambda said: None)
+    base.done.clear()
+    replies = iter(["yes", None])  # then silence, so the conversation ends
+    speaker = SilentSpeaker()
+    assistant.have_conversation([], "skip this one", speaker, "homeboy", greet=False,
+                                hear=lambda **_: next(replies), typed=True)
+    assert speaker.said[0] == "Press the next key?"
+    assert len(base.done) == 1  # the key was pressed (in pretend mode)
+
+
+def test_conversation_llm_pick_then_no_just_answers(monkeypatch):
+    calls = []
+    def fake_answer(history, speaker, facts="", picked=None):
+        calls.append("with tools" if picked is not None else "no tools")
+        if picked is not None:
+            picked.append({"name": "search", "args": {"query": "capital of france"}})
+        return "Paris.", ""
+    monkeypatch.setattr(assistant, "answer_out_loud", fake_answer)
+    monkeypatch.setattr(assistant, "understand", lambda said: None)
+    replies = iter(["no", None])
+    speaker = SilentSpeaker()
+    history = []
+    assistant.have_conversation(history, "what's the capital of france", speaker, "homeboy", greet=False,
+                                hear=lambda **_: next(replies), typed=True)
+    assert calls == ["with tools", "no tools"]   # asked, you said no, so it just answered
+    assert history[-1] == ("assistant", "Paris.")
+
+
+def test_cancel_without_saying_how_many_asks_first(monkeypatch):
+    # The LLM said {"kind": "timer"} and left out "every". The tool's default is
+    # "all of them", so that must be treated as risky too.
+    monkeypatch.setattr(assistant.config, "LLM_ACTS_WITHOUT_ASKING", True)
+    speaker = SilentSpeaker()
+    command = assistant.command_from_llm({"name": "reminder_cancel", "args": {"kind": "timer"}})
+    assistant.use_tool(command, [], speaker, hear=lambda **_: "no")
+    assert speaker.said == ["Cancel your timers?", "Okay, I won't."]

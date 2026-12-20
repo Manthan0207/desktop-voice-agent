@@ -15,7 +15,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from homeboy import config
-from homeboy.tools import memory
+from homeboy.tools import LLM_TOOLS, memory
 
 ERROR_REPLY = "Sorry, I couldn't reach my brain just now. Try again in a sec."
 EMPTY_REPLY = "Hmm, I've got nothing on that one."
@@ -44,6 +44,9 @@ def create_llm(provider: str, model: str) -> BaseChatModel:
             base_url=settings["url"],
             api_key="ollama",  # Ollama doesn't check the key, but one must be given
             model=model,
+            # Little randomness: the same question should get the same decision
+            # (answer, or which tool). Not set for online models: some refuse it.
+            temperature=0.1,
             timeout=60,
             max_retries=1,
             # Tell Ollama to keep the model loaded, so the next answer starts fast.
@@ -136,7 +139,7 @@ FACTS_NOTE = """
 If it doesn't answer the question, say you couldn't find that.]"""
 
 
-def build_messages(history: list[tuple[str, str]], facts: str = "") -> list:
+def build_messages(history: list[tuple[str, str]], facts: str = "", tools: bool = False) -> list:
     """Turn our conversation history into the message format the LLM expects.
 
     history is a list of (role, text) pairs, where role is "user" or "assistant".
@@ -144,10 +147,12 @@ def build_messages(history: list[tuple[str, str]], facts: str = "") -> list:
 
     facts: information a tool looked up (weather, search results). It's added to
     the last question only for this answer, and isn't kept in the history.
+    tools: True if the LLM may pick a tool in this answer.
     """
     # Start with the instructions, including the current time and what Homeboy remembers.
     now = datetime.now().strftime("%A, %d %B %Y, %I:%M %p")
-    instructions = config.SYSTEM_PROMPT.format(now=now) + memory.for_the_prompt()
+    tools_note = config.TOOLS_NOTE if tools else config.NO_TOOLS_NOTE
+    instructions = config.SYSTEM_PROMPT.format(now=now) + tools_note + memory.for_the_prompt()
     messages = [SystemMessage(content=instructions)]
 
     # Then add the most recent messages of the conversation.
@@ -163,14 +168,18 @@ def build_messages(history: list[tuple[str, str]], facts: str = "") -> list:
     return messages
 
 
-def stream_reply(history: list[tuple[str, str]], facts: str = ""):
+def stream_reply(history: list[tuple[str, str]], facts: str = "", picked: list | None = None):
     """Get the LLM's answer one sentence at a time, as soon as each is ready.
 
     The LLM sends its answer in small pieces (a few letters at a time).
     We collect the pieces, and every time a full sentence is complete we hand it
     out with `yield`. That way Homeboy can start talking before the LLM is done.
 
-    facts: information a tool looked up, for the LLM to answer from (see build_messages).
+    facts:  information a tool looked up, for the LLM to answer from (see build_messages).
+    picked: pass a list to let the LLM pick a tool instead of answering. If it
+            does, the tool call ({"name": "open", "args": {"name": "spotify"}, ...})
+            is put in this list, and nothing is said. Never when answering from
+            facts: text from a web page must not be able to make Homeboy do things.
 
     Use it in a for loop:
         for sentence in stream_reply(history):
@@ -178,9 +187,13 @@ def stream_reply(history: list[tuple[str, str]], facts: str = ""):
     """
     text_so_far = ""  # pieces received that don't form a full sentence yet
     said_anything = False
+    use_tools = picked is not None and not facts
+    all_pieces = None  # every piece added together, to find tool calls at the end
 
     try:
-        for piece in chosen_llm().stream(build_messages(history, facts)):
+        llm = chosen_llm().bind_tools(LLM_TOOLS) if use_tools else chosen_llm()
+        for piece in llm.stream(build_messages(history, facts, tools=use_tools)):
+            all_pieces = piece if all_pieces is None else all_pieces + piece
             text_so_far += piece.text  # only the answer's text (some models also send their thinking)
 
             # Hand out every complete sentence we have so far.
@@ -198,6 +211,11 @@ def stream_reply(history: list[tuple[str, str]], facts: str = ""):
         # No internet, Ollama not running, server busy... say so instead of crashing.
         print(f"[llm] error: {error}")
         yield ERROR_REPLY
+        return
+
+    # The LLM picked a tool: hand it over, and don't say "I've got nothing".
+    if use_tools and all_pieces is not None and all_pieces.tool_calls:
+        picked.extend(all_pieces.tool_calls)
         return
 
     # Whatever is left at the end is the last sentence (it may have no full stop).

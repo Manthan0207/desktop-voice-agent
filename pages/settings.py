@@ -68,4 +68,18 @@ if models:
         storage.save_setting("llm_model", model)
         st.success(f"Saved: {provider} / {model}. Restart Homeboy to use it.")
 
+# 6. May the LLM run the commands it picks without asking?
+st.subheader("Commands the LLM picks")
+st.caption("When no rule understands a command, the LLM may pick one (\"put some lofi on\"). "
+           "Homeboy then asks first: \"Want me to play lofi on YouTube?\". "
+           "Risky ones (like \"cancel all reminders\") always ask.")
+acts = st.toggle("Do them without asking (only for a strong model)",
+                 value=storage.get_setting("llm_acts_without_asking", False))
+if acts != storage.get_setting("llm_acts_without_asking", False):
+    storage.save_setting("llm_acts_without_asking", acts)
+    st.success("Saved. Restart Homeboy to use it.")
+if acts and saved_provider == "ollama":
+    st.warning("Small local models pick the wrong command often (qwen2.5:3b: see "
+               "evals/llm_tool_selection.py). Keep this off for them.")
+
 st.caption(f"Your settings are kept in {storage.DATA_FOLDER}")

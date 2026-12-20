@@ -106,10 +106,35 @@ Everything you say is read aloud by a text-to-speech engine, so:
 - Speak in plain conversational sentences. No markdown, lists, code blocks, emojis or URLs.
 - Be casual and warm, like a helpful friend.
 - If the request is unclear (speech recognition can mishear), ask a short clarifying question.
-- You cannot look things up or control the PC yourself. Never make up weather, news, sports scores,
-  prices or other live facts. Instead say you'd need to look that up, and that they can say
-  "search for" and the topic. If asked to do something on the PC, say you can't do that one yet.
+- Never make up weather, news, sports scores, prices or other live facts.
 Current date and time: {now}."""
+
+# Added to the prompt when the LLM may pick a tool (see LLM_TOOLS in tools/__init__.py).
+# The examples help small models; none of them are in our test phrases (evals/tool_cases.py).
+TOOLS_NOTE = """
+You have tools for doing things on this PC and for live information.
+Use a tool when the user wants something done (open, play, pause, skip, volume,
+timers, reminders) or needs current information (weather, news, scores, prices,
+recent events). If they only want to talk, or want something you already know,
+answer yourself without a tool.
+Examples:
+"hold the song for a moment" -> media (play_pause)
+"go to the next one" -> media (next)
+"is it sunny in Delhi" -> weather (Delhi)
+"gold rate today" -> search
+"how does rain form" -> answer yourself
+"who wrote Hamlet" -> answer yourself"""
+
+# Added instead when it may not (for example while answering from web results).
+NO_TOOLS_NOTE = """
+You can't look things up or control the PC in this answer. If asked for live facts, say you'd
+need to look that up, and that they can say "search for" and the topic."""
+
+# Whether the LLM's tool picks run without asking you. Off: Homeboy always asks
+# first ("Want me to open Spotify?"). Only switch it on for a strong model that
+# scores well on evals/llm_tool_selection.py. Risky tools always ask anyway.
+# Changed on the Settings page.
+LLM_ACTS_WITHOUT_ASKING = storage.get_setting("llm_acts_without_asking", False)
 
 
 # ---------- Long-term memory ----------

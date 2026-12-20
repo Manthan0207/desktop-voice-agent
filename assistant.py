@@ -13,6 +13,7 @@ How it works:
   3. Go back to sleep after silence, or when you say "bye".
 """
 import argparse
+import inspect
 import logging
 import queue
 import threading
@@ -27,7 +28,7 @@ from homeboy.phrases import find_wake_word, is_goodbye, is_yes
 from homeboy.router import Command, tidy, understand
 from homeboy.speaker import Speaker
 from homeboy.stt import calibrate, listen, transcribe
-from homeboy.tools import TOOLS, apps, reminders
+from homeboy.tools import TOOLS, apps, must_ask_first, reminders
 from homeboy.tools.base import Result
 
 log = logging.getLogger("homeboy")
@@ -151,7 +152,7 @@ def hear_by_typing(wait_seconds=None, max_seconds=None) -> str:
 
 
 def answer_out_loud(history: list[tuple[str, str]], speaker: Speaker,
-                    facts: str = "") -> tuple[str, str]:
+                    facts: str = "", picked: list | None = None) -> tuple[str, str]:
     """Ask the LLM and speak its answer while it's still being written.
 
     facts: information a tool looked up (weather, search results) for the LLM
@@ -173,7 +174,7 @@ def answer_out_loud(history: list[tuple[str, str]], speaker: Speaker,
 
     def write_answer() -> None:
         # Runs in the background: hand each new sentence to the speaker.
-        for sentence in stream_reply(history, facts):
+        for sentence in stream_reply(history, facts, picked):
             with lock:
                 if stopped:
                     return
@@ -244,6 +245,31 @@ def answer_the_question(command: Command, reply: str) -> Result:
     return Result(say="Sorry, I still didn't get that. Let's try again later.")
 
 
+def spoken(value) -> str:
+    """A tool detail as words for a question: True -> "on", "play_pause" -> "play pause"."""
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    return str(value).replace("_", " ")
+
+
+def command_from_llm(call: dict) -> Command | None:
+    """Turn the LLM's tool pick into a Command, or None if it doesn't fit the tool.
+
+    It's marked unsure, so Homeboy asks first ("Open Spotify?"), unless the
+    Settings page says this LLM may act without asking.
+    """
+    name, details = call["name"], call["args"]
+    if name not in TOOLS:
+        return None
+    try:
+        inspect.signature(TOOLS[name].run).bind(**details)  # the right inputs for that tool?
+    except TypeError:
+        log.info("llm picked %s with wrong inputs %s", name, details)
+        return None
+    log.info("llm picked %s %s", name, details)
+    return Command(name, details, unsure=not config.LLM_ACTS_WITHOUT_ASKING)
+
+
 def use_tool(command: Command, history: list[tuple[str, str]], speaker: Speaker,
              hear) -> tuple[str, str] | None:
     """Do what the router picked, and say how it went.
@@ -254,9 +280,9 @@ def use_tool(command: Command, history: list[tuple[str, str]], speaker: Speaker,
     """
     tool = TOOLS[command.tool]
 
-    # Ask first if the router was only guessing, or if the tool is risky.
-    if command.unsure or tool.ask_first:
-        action = tool.description.format(**command.details)
+    # Ask first if the router or the LLM was only guessing, or if the tool is risky.
+    if command.unsure or must_ask_first(command.tool, command.details):
+        action = tool.description.format(**{name: spoken(value) for name, value in command.details.items()})
         speaker.say_and_wait(action[0].upper() + action[1:] + "?")  # "Play it cool on YouTube?"
         reply = hear(wait_seconds=6, max_seconds=5)
         if not is_yes(reply):
@@ -330,8 +356,19 @@ def have_conversation(history: list[tuple[str, str]], question: str, speaker: Sp
         history.append(("user", question))
 
         # A command for a tool ("open spotify")? Otherwise the LLM answers.
+        # 1. The rules: a clear command ("open spotify")?
         command = understand(question)
         outcome = use_tool(command, history, speaker, hear) if command else None
+
+        # 2. No rule matched: the LLM answers, or picks a tool (and Homeboy asks first).
+        if outcome is None and command is None:
+            picked = []
+            outcome = answer_out_loud(history, speaker, picked=picked)
+            if picked:  # it picked a tool instead of answering
+                llm_command = command_from_llm(picked[0])
+                outcome = use_tool(llm_command, history, speaker, hear) if llm_command else None
+
+        # 3. You said no to a guess, or the LLM's pick didn't fit: just answer, no tools.
         if outcome is None:
             outcome = answer_out_loud(history, speaker)
 
