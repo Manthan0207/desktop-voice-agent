@@ -51,8 +51,10 @@ Only what *you* say after "remember" is saved: web results and LLM answers never
 and passwords, PINs and card numbers are refused. More in
 [the guide](docs/HOW_IT_WORKS.md#long-term-memory).
 
-Commands are picked by simple rules, not the LLM (small models choose tools badly).
-See [section 6 of the guide](docs/HOW_IT_WORKS.md#6-tools-how-homeboy-does-things) for how it works and how it stays safe.
+Commands are picked by simple rules first (instant and certain). If no rule matches, the LLM
+may pick a tool, but Homeboy **asks you first** ("Play lofi on YouTube?") and only does it on a
+clear yes. Risky actions always ask. See
+[section 6 of the guide](docs/HOW_IT_WORKS.md#6-tools-how-homeboy-does-things) for how it works and how it stays safe.
 
 ## Project layout
 
@@ -75,6 +77,7 @@ homeboy/
     tools/          The tools: apps, pc (media/volume/battery), reminders, weather, search, memory
     wakeword.py     Offline wake word: hears "homeboy" on your PC (sherpa-onnx)
 evals/              Test sets: uv run python -m evals.tool_selection (router),
+                    uv run python -m evals.llm_tool_selection (the LLM picking tools),
                     uv run python -m evals.memory_recall (answers from memory),
                     uv run python -m evals.wake_word (wake word)
 tests/              Automatic tests: uv run pytest
@@ -121,7 +124,8 @@ In order (details in [the guide](docs/HOW_IT_WORKS.md#whats-next-in-order)):
 2. **Start with Windows**, plus a tray icon.
 3. **Small fixes**: rounder times in the reminder list; keep what you say out of the log.
 4. **Voice on your PC** (Piper or Kokoro), optional: with step 1, Homeboy works fully offline.
-5. **An LLM fallback** for commands the rules miss, once a stronger model is available.
+5. **Multi-step tasks** ("find a recipe and set a timer for it"): an agent that plans several
+   tool calls, each risky one approved by you. Needs a stronger model and a design talk first.
 6. **The rest of the memory list** (below).
 7. **A character body**, last of all.
 

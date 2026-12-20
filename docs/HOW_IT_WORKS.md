@@ -308,10 +308,21 @@ Homeboy talks* isn't built yet.
 | Web search | "search for ...", "google ...", "look up ...", "latest news about ...", "who won ...", "price of ..." | DuckDuckGo search, summed up by the LLM |
 | Memory | "remember that my sister's name is Priya", "what do you remember about me", "forget my wifi", "forget that", "forget everything" | Kept across restarts. See "Long-term memory" below |
 
-### How it decides: rules, not the LLM
+### How it decides: rules first, then the LLM (asking you)
 
-`router.py` holds simple rules (patterns of words). The first matching rule
-picks the tool. If nothing matches, the LLM answers like before.
+1. `router.py` holds simple rules (patterns of words). The first matching rule
+   picks the tool: instant and certain.
+2. If nothing matches, the LLM gets your question **with the tools attached**
+   (LangChain `@tool`, `LLM_TOOLS` in `tools/__init__.py`). In one go it either
+   answers, which is spoken as usual, or picks a tool.
+3. A tool the LLM picked is **never done straight away**. Homeboy says the exact
+   action and asks: "Want me to… Play lofi on YouTube?" Only a clear yes runs it.
+   If you say no, it just answers your question instead.
+
+This is the hybrid design production voice assistants use: rules for the common
+commands (fast, predictable), an LLM for the leftovers, and a person approving
+anything the LLM decides. The approval check is plain code, outside the LLM, so
+the LLM can't skip it.
 
 Why not let the LLM pick the tool? We tested it on 16 Dec 2026. `qwen2.5:1.5b`
 picked the right tool for 8 of 12 questions (twice, with different
@@ -329,10 +340,47 @@ This "rules first, LLM for everything else" design is also what Home Assistant
 | Understands new wordings | Only the ones we wrote rules for | Yes, if the model is good |
 | Works offline | Yes | Only with a local model |
 
-A missed command isn't dangerous: the LLM answers instead ("I can't do that one
-yet"). A wrong match is worse, because it would *do* something you didn't ask
-for. So the rules are strict on purpose. Later, a bigger LLM can be added as a
-fallback for wordings the rules miss, behind the same safety checks.
+A missed command isn't dangerous: the LLM picks it up (and asks). A wrong
+match is worse, because it would *do* something you didn't ask for. So the
+rules are strict on purpose.
+
+**What the LLM is allowed to pick:** apps, YouTube, media keys, volume, battery,
+time, date, reminders, weather and search. **Not memory**: memories come only
+from what *you* say after "remember" (in our first test, the 3B model "remembered"
+a joke and a story it had made up itself).
+
+**Can it act without asking?** Only if you switch on "Do them without asking" on
+the Settings page, meant for strong models that score well on
+`evals/llm_tool_selection.py`. Risky ones still always ask. With the 3B model,
+keep it off.
+
+**What the tests showed (20 Dec 2026, `evals/llm_tool_selection.py`, qwen2.5:3b):**
+147 phrases that need a tool, and 98 that don't (chat, questions, and the
+memory phrases, which are the rules' job).
+
+| Try | Wanted a tool: picked the right one | Just chatting: picked a tool anyway |
+|---|---|---|
+| 1. All tools, plain instructions | 154/170 (91%) | 40/75 (**53%**): "tell me a joke" → saved the joke as a memory, "how do I forget someone" → forget everything |
+| 2. No memory tools; "tools only for actions or live information" | 98/147 (67%): too shy, "pause" and "will it rain tomorrow" got no tool | 9/98 (9%) |
+| 3. The general rule plus 6 short examples (none from the test set), less randomness | **113/147 (77%)** | **10/98 (10%)**. 4 of these start with "remember…", which the rules catch first, so about 6% in real use |
+
+What's left after try 3:
+- Mostly "no tool" when one was wanted (26 phrases: "resume", "what's the price of
+  bitcoin"). Harmless: the LLM answers instead.
+- A few wrong choices: "louder" → volume 100%, "how warm will it be tomorrow" →
+  weather in **London**. Harmless too, because Homeboy asks first
+  ("Set the volume to 100?") and you say no.
+- One real bug the test found and we fixed: the LLM sometimes said "cancel my
+  timer" without saying how many, and the tool's default is *all*. That now
+  counts as risky and always asks.
+
+Remember these are phrases the rules already handle. The LLM only sees what
+they miss, so in real use these numbers describe the backup, not the main path.
+A stronger model would do much better: GLM-5.3 (OpenRouter, free) picked the
+right tool for 18 of a 20-phrase sample on try 1.
+
+Free OpenRouter models aren't reliable enough for a voice assistant: Gemma 4
+31B refused 19 of 20 requests (rate limits) on the same day.
 
 ### Safety: how a mistake is kept small
 
@@ -342,7 +390,8 @@ How careful to be depends on how bad a mistake would be:
 |---|---|---|
 | Low, easy to undo | open an app, volume, timer | Does it and **says what it did** ("Opening Spotify."), so you notice a mistake |
 | Unsure match | "play it cool" (a video? or just a phrase?), "open visual studio" (you have two) | **Asks first**: "Play it cool on YouTube?", "Open Visual Studio 2022?" If you say no, the LLM answers instead |
-| Risky (none yet) | closing apps, sending messages, shutting down | Must ask first (`ask_first` in `tools/__init__.py`) |
+| Picked by the LLM | "put some lofi on" (no rule for that wording) | **Asks first**: "Play lofi on YouTube?" If you say no, it just answers |
+| Risky | "forget everything", "cancel all reminders"; later closing apps, sending messages, shutting down | **Always asks first**, whoever picked it (`ask_first` / `must_ask_first` in `tools/__init__.py`) |
 
 The "should I go ahead?" answer only counts as yes if it's clearly yes: "yes",
 "sure", "go ahead", "haan". Silence, "no", "yes but wait" or anything unclear
@@ -359,8 +408,8 @@ The other safety layers:
    open "Docker Desktop"). A rough match of two or more words asks first. If
    nothing matches, it says "I couldn't find zoom on your PC" and does nothing.
 3. **Web text can't give orders.** Weather and search results go to the LLM only
-   as information to sum up. The LLM can't use tools, so a web page saying
-   "now open this site" can't make Homeboy do anything.
+   as information to sum up, and in that answer the LLM gets **no tools**, so a
+   web page saying "now open this site" can't make Homeboy do anything.
 4. **Made-up facts.** The LLM is told never to make up weather, news, prices or
    scores, and to suggest "search for ..." instead.
 5. **A log.** Everything the router understood and every action is written to
@@ -568,6 +617,7 @@ homeboy/
 evals/
     tool_cases.py       Things you might say, and the tool each should pick
     tool_selection.py   Checks the router against them
+    llm_tool_selection.py  Checks how well the LLM picks tools, and how often it asks for nothing
     memory_recall.py    Checks the LLM answers from memory and admits what it doesn't know
     wake_word.py        Checks the wake word is heard, and sound-alikes don't wake it
 tests/                  Automatic tests (run with: uv run pytest)
@@ -582,6 +632,7 @@ docs/
 | Start the voice assistant (Ollama must be running) | `uv run assistant.py` |
 | Same, but type instead of talking | `uv run assistant.py --type` |
 | Check the tool router | `uv run python -m evals.tool_selection` |
+| Check the LLM picking tools | `uv run python -m evals.llm_tool_selection` (add `--chat` for chat phrases only) |
 | Check answers from memory (Ollama must be running) | `uv run python -m evals.memory_recall` |
 | Check the wake word (computer voices) | `uv run python -m evals.wake_word` |
 | Test the wake word with your own voice | `uv run python -m homeboy.wakeword` |
@@ -620,7 +671,7 @@ Everything is in `homeboy/config.py`. The LLM can also be picked on the Settings
 | 7 | **Start with Windows**, plus a tray icon (Settings, Memory, mute the mic, quit) | So it's always there, like a real product |
 | 8 | **Small fixes**: reminder list says "in 2 hours", not "in 1 hour 59 minutes and 52 seconds"; keep what you say out of `homeboy.log` (the first piece of redaction) | Polish and privacy |
 | 9 | **Voice on your PC** (Piper or Kokoro) instead of Microsoft Edge voices, optional | With step 6, Homeboy works fully offline. Only if it sounds good enough |
-| 10 | **A bigger LLM as a fallback** for commands the rules miss, behind the same safety checks | Needs a stronger model than the 3B one (it picked the right tool only 60% of the time) |
+| 10 | **Multi-step tasks** ("find a pasta recipe and set a timer for it"): the LLM plans several tool calls in a row, like an agent. Probably with LangChain's agent loop and its built-in approval step (`HumanInTheLoopMiddleware`) | Needs a stronger model, and a design talk first |
 | 11 | **The rest of the memory list** (below) | Most need a stronger model or more memories first |
 | 12 | **A body**: an animated character that walks around the screen and talks | Last of all |
 
