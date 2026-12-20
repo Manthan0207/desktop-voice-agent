@@ -47,16 +47,27 @@ def load_offline_detector():
         return None
 
 
+def question_in(recording: bytes) -> str:
+    """Turn the offline detector's recording ("homeboy, what time is it") into
+    the question ("what time is it"). "" if only the wake word was said."""
+    if not recording:
+        return ""  # just "homeboy": the conversation listens for the question
+    heard = transcribe(recording, RATE)
+    after_wake_word = find_wake_word(heard)
+    # Google may not write the wake word ("hello boy, ..."): then keep it all.
+    return after_wake_word if after_wake_word is not None else heard
+
+
 def wait_for_wake_word(detector) -> str:
     """Sleep until someone says the wake word.
 
     Returns whatever they said after the wake word ("" if nothing).
     """
-    # Offline detector: wait for it, then beep so they know to start talking.
+    # Offline detector: it beeps the moment it hears the wake word, and records
+    # what's said with it ("homeboy, what time is it" in one breath works).
     if detector is not None:
-        detector.wait()
-        winsound.Beep(880, 120)
-        return ""
+        beep = lambda: threading.Thread(target=winsound.Beep, args=(880, 120), daemon=True).start()
+        return question_in(detector.wait(on_heard=beep))
 
     # Google: transcribe everything we hear and look for "homeboy" in it.
     while True:

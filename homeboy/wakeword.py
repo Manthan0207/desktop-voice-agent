@@ -9,11 +9,18 @@ The model (about 5 MB) is downloaded once, the first time, into your data folder
 If that fails (no internet, for example), Homeboy uses Google to hear the wake
 word instead, like before.
 
+After the wake word, it keeps recording until you stop talking, so
+"homeboy, what time is it" works in one breath. The detector notices the wake
+word a moment late, when the next word has already begun, so the last 0.4
+seconds before that moment are kept too. (Keeping nothing cut off "what" in our
+test; keeping 1.5 seconds made Google hear "homeboy" as "Mumbai".)
+
 Run this file on its own to test it with your mic:
     uv run python -m homeboy.wakeword
 """
 import io
 import tarfile
+from collections import deque
 
 import numpy as np
 import pyaudio
@@ -21,7 +28,10 @@ import requests
 import sentencepiece
 import sherpa_onnx
 
+from pywebrtc_audio import VoiceDetector
+
 from homeboy import config, storage
+from homeboy.barge_in import FRAME, LOUDER_BY_DB, SPEECH_CHANCE, loudness_db
 
 MODEL_URL = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/"
              "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2")
@@ -35,6 +45,11 @@ MODEL_FILES = {
 }
 RATE = 16000                 # the model wants 16,000 samples per second
 CHUNK = RATE // 10           # read the mic 0.1 seconds at a time
+
+KEEP_BEFORE = 4              # chunks kept from just before the wake word was noticed (0.4 seconds)
+WAIT_TO_START = 50           # after the wake word, wait this long for you to talk (5 seconds)
+DONE_AFTER = 8               # this much quiet means you've finished (0.8 seconds)
+LONGEST = 150                # the longest question we record (15 seconds)
 
 
 def model_folder():
@@ -92,6 +107,7 @@ class WakeWordDetector:
             keywords_threshold=config.WAKE_THRESHOLD,
             num_threads=1,  # one thread is plenty: it uses about 3% of it
         )
+        self.voice_detector = VoiceDetector(sample_rate=RATE)  # "is someone talking?"
         self.name = config.WAKE_WORD
         self.audio = pyaudio.PyAudio()
 
@@ -109,20 +125,73 @@ class WakeWordDetector:
                 return True
         return False
 
-    def wait(self) -> None:
-        """Wait until the wake word is heard. Frees the microphone afterwards."""
-        listening = self.spotter.create_stream()  # fresh each time: old sound can't wake it
+    def wait(self, on_heard=None) -> bytes:
+        """Wait for the wake word, then record what's said with it.
+
+        on_heard: called the moment the wake word is heard (Homeboy beeps).
+        Returns the recording of what was said after the wake word (16-bit
+        samples, 16,000 a second), or b"" if nothing was said.
+        """
         mic = self.audio.open(rate=RATE, channels=1, format=pyaudio.paInt16,
                               input=True, frames_per_buffer=CHUNK)
-        try:
+
+        def mic_chunks():
             while True:
-                raw = mic.read(CHUNK, exception_on_overflow=False)
-                samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768
-                if self.heard(listening, samples):
-                    return
+                yield np.frombuffer(mic.read(CHUNK, exception_on_overflow=False), dtype=np.int16)
+
+        try:
+            return self.listen(mic_chunks(), on_heard)
         finally:
             mic.stop_stream()
             mic.close()
+
+    def listen(self, chunks, on_heard=None) -> bytes:
+        """The work of wait(), for any sound: the mic, or a recording in tests.
+
+        chunks: pieces of sound, 0.1 seconds each, as 16-bit numbers.
+        """
+        chunks = iter(chunks)  # step 2 carries on from where step 1 stopped
+        listening = self.spotter.create_stream()  # fresh each time: old sound can't wake it
+        before = deque(maxlen=KEEP_BEFORE)        # the last 0.4 seconds
+        quiet_levels = deque(maxlen=300)          # loudness of the last 30 seconds, for the room's noise
+
+        # 1. Wait for the wake word.
+        for chunk in chunks:
+            before.append(chunk)
+            quiet_levels.append(loudness_db(chunk))
+            if self.heard(listening, chunk.astype(np.float32) / 32768):
+                break
+        else:
+            return b""  # the sound ran out (only happens in tests)
+        if on_heard:
+            on_heard()
+
+        # 2. Record until they stop talking. The quieter moments are the room itself.
+        room_noise = float(np.percentile(quiet_levels, 20))
+        recording = list(before)
+        talked = False
+        quiet_for = 0
+        for waited, chunk in enumerate(chunks, start=1):
+            recording.append(chunk)
+            if self.has_speech(chunk, room_noise):
+                talked, quiet_for = True, 0
+            else:
+                quiet_for += 1
+            if talked and quiet_for >= DONE_AFTER:
+                break
+            if (not talked and waited >= WAIT_TO_START) or waited >= LONGEST:
+                break
+        return np.concatenate(recording).tobytes() if talked else b""
+
+    def has_speech(self, chunk: np.ndarray, room_noise: float) -> bool:
+        """Is someone talking in this 0.1 seconds? (At least 3 of its 10 ms pieces sound like speech.)"""
+        talking = 0
+        for start in range(0, len(chunk) - FRAME + 1, FRAME):
+            piece = chunk[start:start + FRAME]
+            if (loudness_db(piece) > room_noise + LOUDER_BY_DB
+                    and self.voice_detector.process(piece) > SPEECH_CHANCE):
+                talking += 1
+        return talking >= 3
 
     def close(self) -> None:
         self.audio.terminate()
@@ -135,9 +204,9 @@ if __name__ == "__main__":
     count = 0
     try:
         while True:
-            detector.wait()
+            said = detector.wait(on_heard=lambda: print("Wake word heard!", end=" "))
             count += 1
-            print(f"Wake word heard! ({count})")
+            print(f"({count}) Recorded {len(said) / 2 / RATE:.1f} s after it.")
     except KeyboardInterrupt:
         pass
     finally:

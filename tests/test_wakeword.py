@@ -2,6 +2,7 @@
 import io
 import tarfile
 
+import numpy as np
 import pytest
 
 import assistant
@@ -45,3 +46,64 @@ def test_falls_back_to_google_if_the_detector_cant_start(monkeypatch):
         raise ConnectionError("no internet")
     monkeypatch.setattr(wakeword, "WakeWordDetector", no_internet)
     assert assistant.load_offline_detector() is None
+
+
+# ----- Recording what's said after the wake word -----
+# A stand-in detector: chunks full of 1s are "the wake word", loud chunks are "talking".
+# So these tests check only the recording rules, without the model or a mic.
+
+WAKE = np.ones(wakeword.CHUNK, dtype=np.int16)
+TALK = np.full(wakeword.CHUNK, 1000, dtype=np.int16)
+QUIET = np.zeros(wakeword.CHUNK, dtype=np.int16)
+
+
+@pytest.fixture
+def detector():
+    stand_in = wakeword.WakeWordDetector.__new__(wakeword.WakeWordDetector)  # skips loading the model
+    stand_in.spotter = type("Spotter", (), {"create_stream": lambda self: None})()
+    stand_in.heard = lambda listening, samples: bool(samples[0] == 1 / 32768)
+    stand_in.has_speech = lambda chunk, room_noise: chunk[0] == 1000
+    return stand_in
+
+
+def chunks_in(recording: bytes) -> int:
+    return len(recording) // 2 // wakeword.CHUNK
+
+
+def test_records_the_question_until_quiet(detector):
+    sound = [QUIET] * 10 + [WAKE] + [TALK] * 20 + [QUIET] * 30
+    beeps = []
+    recording = detector.listen(sound, on_heard=lambda: beeps.append("beep"))
+    assert beeps == ["beep"]
+    # 0.4 s before the wake word was noticed (3 quiet + the wake chunk), the
+    # talking, and 0.8 s of quiet that ends it.
+    assert chunks_in(recording) == wakeword.KEEP_BEFORE + 20 + wakeword.DONE_AFTER
+
+
+def test_a_short_pause_doesnt_end_the_question(detector):
+    sound = [WAKE] + [TALK] * 5 + [QUIET] * 5 + [TALK] * 5 + [QUIET] * 30
+    recording = detector.listen(sound)
+    assert chunks_in(recording) == 1 + 5 + 5 + 5 + wakeword.DONE_AFTER
+
+
+def test_only_the_wake_word_gives_nothing(detector):
+    sound = [WAKE] + [QUIET] * 100
+    assert detector.listen(sound) == b""
+
+
+def test_waits_a_while_for_the_question_to_start(detector):
+    sound = [WAKE] + [QUIET] * 20 + [TALK] * 5 + [QUIET] * 30  # 2 s pause, then the question
+    assert detector.listen(sound) != b""
+
+
+def test_a_very_long_recording_is_cut_off(detector):
+    sound = [WAKE] + [TALK] * 400
+    assert chunks_in(detector.listen(sound)) == 1 + wakeword.LONGEST
+
+
+def test_question_in_removes_the_wake_word(monkeypatch):
+    monkeypatch.setattr(assistant, "transcribe", lambda recording, rate: "homeboy what time is it")
+    assert assistant.question_in(b"sound") == "what time is it"
+    monkeypatch.setattr(assistant, "transcribe", lambda recording, rate: "what time is it")
+    assert assistant.question_in(b"sound") == "what time is it"
+    assert assistant.question_in(b"") == ""
