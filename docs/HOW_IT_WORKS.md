@@ -667,13 +667,38 @@ Everything is in `homeboy/config.py`. The LLM can also be picked on the Settings
 
 | # | Step | Why |
 |---|---|---|
-| 6 | **Speech to text on your PC** (sherpa-onnx or Whisper) instead of Google | Fixes the wake word problem the way Alexa does: the wake word and the question come from the same audio, so we know exactly where "homeboy" ends and Google can't mishear it ("**Mumbai** what time is it"). Also works without internet. We measure it against Google on the same recordings first, and only switch if it hears as well. Google stays as a fallback |
+| 6 | ~~Speech to text on your PC~~ | **Measured, not switched (20 Dec 2026).** Google stays: see "Speech to text: Google or on your PC?" below |
 | 7 | **Start with Windows**, plus a tray icon (Settings, Memory, mute the mic, quit) | So it's always there, like a real product |
 | 8 | **Small fixes**: reminder list says "in 2 hours", not "in 1 hour 59 minutes and 52 seconds"; keep what you say out of `homeboy.log` (the first piece of redaction) | Polish and privacy |
 | 9 | **Voice on your PC** (Piper or Kokoro) instead of Microsoft Edge voices, optional | With step 6, Homeboy works fully offline. Only if it sounds good enough |
 | 10 | **Multi-step tasks** ("find a pasta recipe and set a timer for it"): the LLM plans several tool calls in a row, like an agent. Probably with LangChain's agent loop and its built-in approval step (`HumanInTheLoopMiddleware`) | Needs a stronger model, and a design talk first |
 | 11 | **The rest of the memory list** (below) | Most need a stronger model or more memories first |
 | 12 | **A body**: an animated character that walks around the screen and talks | Last of all |
+
+### Speech to text: Google or on your PC?
+
+We tested four free models that run on your PC (sherpa-onnx) against Google, on
+15 Homeboy phrases said by 6 computer voices (Indian, US, UK, Australian English).
+The real question isn't "how many words are wrong", it's **"does Homeboy still
+do the right thing?"**, so each text went through the router and was compared
+with the true sentence (for reminders: the same time and message).
+
+| Model | Right command (of 90) | Time per phrase | Extra RAM | Main mistakes |
+|---|---|---|---|---|
+| **Google** (online, what we use) | **87** | 0.77 s | none | Only the wake word ("Mumbai", "tomboy"), which our 0.4 s cut already keeps out in real use |
+| Moonshine base | 78 | 0.10 s | 208 MB | Indian names and places: "Arijit Singh" → "Rigit Sing", "Ahmedabad" → "a metabod" |
+| Moonshine tiny | 74 | 0.06 s | 104 MB | The same, more often |
+| Kroko (streaming) | 71 | 0.16 s | 167 MB | Writes "five thirty PM", which our reminder parser doesn't read yet |
+| Parakeet 110M | (more word errors than the rest, not checked further) | 0.12 s | 207 MB | |
+
+**Decision: keep Google for now.** It's clearly more accurate on Indian names and
+places (a weather question for your own city failing is a dealbreaker), and the
+wake word problem it had is already handled by keeping only 0.4 s before the
+wake word. Local models are about 8 times faster and work offline, so ideas for later:
+- Moonshine base as an **offline fallback**, when there's no internet.
+- **Hotwords** (the streaming model can boost chosen words like "Ahmedabad",
+  your app names and contacts), which might close the Indian-names gap.
+- Re-test with **your own voice**: computer voices are only a first check.
 
 All along: your own tests with your voice (echo, barge-in, tools, memory, wake
 word, the Settings page with real keys). Every mistake you find becomes a test

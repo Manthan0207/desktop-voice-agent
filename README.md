@@ -118,9 +118,10 @@ shows when Homeboy would have stopped to listen to you.
 
 In order (details in [the guide](docs/HOW_IT_WORKS.md#whats-next-in-order)):
 
-1. **Speech to text on your PC** instead of Google. The wake word and the question then come
-   from the same audio, so Homeboy knows exactly where "homeboy" ends, like Alexa does, and
-   Google can't mishear it ("Mumbai what time is it"). Measured against Google first.
+1. ~~Speech to text on your PC~~: measured, and Google stays for now. It got the right command
+   87 of 90 times; the best local model 78, mostly mishearing Indian names and places
+   ("Ahmedabad" → "a metabod"). Later: a local model as the offline fallback, and "hotwords"
+   to help with names. Details in [the guide](docs/HOW_IT_WORKS.md#speech-to-text-google-or-on-your-pc).
 2. **Start with Windows**, plus a tray icon.
 3. **Small fixes**: rounder times in the reminder list; keep what you say out of the log.
 4. **Voice on your PC** (Piper or Kokoro), optional: with step 1, Homeboy works fully offline.
