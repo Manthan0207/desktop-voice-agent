@@ -22,7 +22,7 @@ def _results(query: str) -> list[dict]:
             if results:
                 return results
         except Exception as error:  # ddgs raises its own error types; any failure means "try the next"
-            log.warning("web search with %s failed: %s", engine, error)
+            log.warning("web search with %s failed: %s", engine, type(error).__name__)
     return []
 
 

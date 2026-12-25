@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass, field
 
 from homeboy.tools import apps, memory
+from homeboy.tools.base import private
 
 log = logging.getLogger("homeboy")
 
@@ -375,6 +376,6 @@ def understand(said: str) -> Command | None:
             if memory.looks_secret(said):  # keep passwords and PINs out of the log file
                 log.info("router: (hidden, looks private) -> %s", command.tool)
             else:
-                log.info("router: %r -> %s %s", said, command.tool, command.details)
+                log.info("router: %s -> %s %s", private(said), command.tool, private(command.details))
             return command
     return None

@@ -10,17 +10,18 @@ import time
 from datetime import datetime
 
 import requests
+from dotenv import load_dotenv
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
-from homeboy import config
+from homeboy import config, status, storage
+from homeboy.errors import cant_use_tools, explain, status_of
 from homeboy.tools import LLM_TOOLS, memory
 
 log = logging.getLogger("homeboy")
 
-ERROR_REPLY = "Sorry, I couldn't reach my brain just now. Try again in a sec."
 EMPTY_REPLY = "Hmm, I've got nothing on that one."
 
 # A sentence ends with . ! or ? followed by a space, or at a line break.
@@ -58,7 +59,7 @@ def create_llm(provider: str, model: str) -> BaseChatModel:
 
     key = os.getenv(settings["key_name"], "")
     if not key:
-        raise RuntimeError(f"{settings['key_name']} is missing. Add it on the Settings page.")
+        raise RuntimeError(f"Your {config.provider_name(provider)} key is missing. Add it on the Settings page.")
 
     if provider == "anthropic":
         # max_tokens covers the model's thinking too, so leave room beyond the short answer.
@@ -88,7 +89,7 @@ def list_models(provider: str) -> list[str]:
 
     key = os.getenv(settings["key_name"], "")
     if not key:
-        raise RuntimeError(f"Add your {settings['key_name']} first.")
+        raise RuntimeError(f"Add your {config.provider_name(provider)} key first.")
 
     if provider == "anthropic":
         reply = requests.get("https://api.anthropic.com/v1/models", params={"limit": 1000}, timeout=15,
@@ -96,8 +97,6 @@ def list_models(provider: str) -> list[str]:
     else:
         reply = requests.get(settings["url"] + "/models", timeout=15,
                              headers={"Authorization": f"Bearer {key}"})
-    if reply.status_code in (401, 403):
-        raise RuntimeError(f"{provider} refused the key. Check that {settings['key_name']} is right.")
     reply.raise_for_status()
     names = [model["id"] for model in reply.json()["data"]]
     return only_chat_models(names)
@@ -118,19 +117,50 @@ def try_model(provider: str, model: str) -> tuple[str, float]:
     return reply.text, time.time() - start
 
 
-_llm = None  # the LLM chosen in settings, connected the first time it's needed
+_connected = None  # what we're connected to: (provider, model, key)
+_llm = None        # and the connection itself
+
+
+def chosen_model() -> tuple[str, str]:
+    """The (provider, model) picked on the Settings page, or the default in config.py."""
+    return (storage.get_setting("llm_provider", config.LLM_PROVIDER),
+            storage.get_setting("llm_model", config.LLM_MODEL))
 
 
 def chosen_llm() -> BaseChatModel:
-    """The LLM picked on the Settings page (or the default in config.py).
+    """The LLM picked on the Settings page, connected.
 
-    We connect on first use, not when this file is imported, so the Settings page
-    still opens when a key is missing (that's where you'd fix it).
+    We look at the settings for every question (it takes about a millisecond), so a
+    new model or key works right away, without restarting Homeboy.
     """
-    global _llm
-    if _llm is None:
-        _llm = create_llm(config.LLM_PROVIDER, config.LLM_MODEL)
+    global _connected, _llm
+    load_dotenv(storage.keys_file(), override=True)  # a key may have been added just now
+    provider, model = chosen_model()
+    key = os.getenv(config.PROVIDERS[provider]["key_name"], "")
+    if _connected != (provider, model, key):
+        _llm = create_llm(provider, model)
+        _connected = (provider, model, key)
+        log.info("using %s / %s", provider, model)
     return _llm
+
+
+def report_problem(error: Exception) -> str:
+    """Log an LLM error, show it as a notification, and return it as a clear sentence."""
+    provider, model = chosen_model()
+    message = explain(error, provider, model)
+    print(f"[llm] error: {error}")
+    log.warning("%s / %s failed (%s, status %s): %s", provider, model, type(error).__name__,
+                status_of(error), str(error)[:300])
+    status.problem = message
+    return message
+
+
+def unload_model(model: str) -> None:
+    """Ask Ollama to free the memory of a model we stopped using (about 2 GB)."""
+    try:
+        requests.post("http://localhost:11434/api/generate", json={"model": model, "keep_alive": 0}, timeout=5)
+    except requests.RequestException:
+        pass  # Ollama isn't running, so nothing is loaded either
 
 
 # Added to the user's question when a tool looked something up for it.
@@ -153,7 +183,8 @@ def build_messages(history: list[tuple[str, str]], facts: str = "", tools: bool 
     tools: True if the LLM may pick a tool in this answer.
     """
     # Start with the instructions, including the current time and what Homeboy remembers.
-    now = datetime.now().strftime("%A, %d %B %Y, %I:%M %p")
+    # (the PC's own clock and time zone, like "03:15 PM India Standard Time (UTC+0530)")
+    now = datetime.now().astimezone().strftime("%A, %d %B %Y, %I:%M %p %Z (UTC%z)")
     tools_note = config.TOOLS_NOTE if tools else config.NO_TOOLS_NOTE
     instructions = config.SYSTEM_PROMPT.format(now=now) + tools_note + memory.for_the_prompt()
     messages = [SystemMessage(content=instructions)]
@@ -211,10 +242,11 @@ def stream_reply(history: list[tuple[str, str]], facts: str = "", picked: list |
                     yield sentence
 
     except Exception as error:
-        # No internet, Ollama not running, server busy... say so instead of crashing.
-        print(f"[llm] error: {error}")
-        log.warning("the LLM failed: %s", error)
-        yield ERROR_REPLY
+        if use_tools and cant_use_tools(error):
+            yield from stream_reply(history)  # this model can only chat, so ask again without tools
+            return
+        # Wrong key, limit reached, no internet, Ollama not running... say what's wrong.
+        yield report_problem(error)
         return
 
     # The LLM picked a tool: hand it over, and don't say "I've got nothing".
@@ -237,22 +269,20 @@ def get_reply(history: list[tuple[str, str]]) -> str:
     return " ".join(stream_reply(history))
 
 
-def warm_up() -> bool:
+def warm_up() -> str | None:
     """Load the model now, so the first real question doesn't wait for it.
 
     Ollama needs a few seconds to load a model into memory the first time.
-    Online models don't need this.
-    Returns False if the model can't be reached.
+    For online models we only check that there's a key: asking a question costs money.
+    Returns what's wrong if it doesn't work, or None.
     """
-    if config.LLM_PROVIDER != "ollama":
-        return True
     try:
-        chosen_llm().invoke("hi")
-        return True
+        llm = chosen_llm()
+        if chosen_model()[0] == "ollama":
+            llm.invoke("hi")
+        return None
     except Exception as error:
-        print(f"[llm] warm up failed: {error}")
-        log.warning("the LLM warm up failed: %s", error)
-        return False
+        return report_problem(error)
 
 
 # Run this file on its own to test the LLM: it prints each sentence as it arrives.

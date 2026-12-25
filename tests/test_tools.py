@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from homeboy import router
 from homeboy.tools import apps, base, pc, reminders
 
 # A fixed "now", so the time tests give the same answer every day: Wed 16 Dec 2026, 10:50 PM.
@@ -348,3 +349,35 @@ def test_answers_say_the_time_the_way_it_was_asked():
     assert (reminders.set_reminder("set a timer for 10 minutes to check the oven", now=MORNING).say
             == "Okay, I'll remind you in 10 minutes to check the oven.")
     assert "an alarm" in reminders.list_reminders(now=MORNING).say
+
+
+@pytest.mark.parametrize("seconds, said", [
+    (2 * 3600 - 8, "2 hours"),               # "in 2 hours", asked 8 seconds later
+    (4 * 60 + 52, "5 minutes"),
+    (75, "1 minute and 15 seconds"),         # almost there: the seconds matter
+    (40, "40 seconds"),
+    (86400 - 3, "1 day"),
+    (3 * 86400 + 5 * 3600 + 20 * 60, "3 days and 5 hours"),
+])
+def test_time_left_is_rounded(seconds, said):
+    assert reminders._roughly(seconds) == said
+
+
+def test_your_words_stay_out_of_the_log(caplog, monkeypatch):
+    caplog.set_level("INFO")
+    def use_it():
+        caplog.clear()
+        router.understand("remind me in 10 minutes to call the zebra doctor")
+        reminders.set_reminder("remind me in 10 minutes to call the zebra doctor", now=NOW)
+        reminders.on_due, before = (lambda text: None), reminders.on_due
+        reminders.check_due(NOW + timedelta(minutes=11))
+        reminders.on_due = before
+        base.act("open website zebra.com", lambda: None)
+        return caplog.text
+
+    log = use_it()
+    assert "zebra" not in log
+    assert "reminder_set" in log and "reminder due" in log  # but it still shows what happened
+
+    monkeypatch.setattr(base.config, "LOG_WHAT_YOU_SAY", True)  # switched on to find a problem
+    assert "zebra" in use_it()

@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from homeboy import storage
-from homeboy.tools.base import Result, log
+from homeboy.tools.base import Result, log, private
 
 LONGEST = timedelta(days=30)
 
@@ -310,6 +310,17 @@ def _describe_duration(seconds: float) -> str:
     return " and ".join(parts) if parts else "0 seconds"
 
 
+def _roughly(seconds: float) -> str:
+    """How long is left, the way people say it: "2 hours", not "1 hour and 59 minutes and 52 seconds"."""
+    if seconds >= 86400:
+        nearest = 3600  # a day or more: to the hour
+    elif seconds >= 120:
+        nearest = 60    # to the minute
+    else:
+        nearest = 1     # almost there: the seconds matter
+    return _describe_duration(round(seconds / nearest) * nearest)
+
+
 def _clock_words(moment: datetime, now: datetime) -> str:
     """Like "at 5:30 PM", "tomorrow at 7:00 AM", "yesterday at 9:00 AM" or "on Friday at 9:00 AM"."""
     clock = moment.strftime("%I:%M %p").lstrip("0")
@@ -341,7 +352,7 @@ def check_due(now: datetime) -> None:
             text = f"Hey, it's {reminder.when.strftime('%I:%M %p').lstrip('0')}. Your alarm is going off."
         else:
             text = f"Hey, reminder: {reminder.message}."
-        log.info("reminder due: %s", text)
+        log.info("%s due: %s", reminder.kind, private(text))
         on_due(text)
 
 
@@ -391,7 +402,7 @@ def set_reminder(text: str, now: datetime | None = None) -> Result:
         _save(reminder)
         _reminders.append(reminder)
     _start_watcher()
-    log.info("%s set for %s: %r", kind, when.isoformat(timespec="seconds"), message)
+    log.info("%s set for %s: %s", kind, when.isoformat(timespec="seconds"), private(message))
 
     # Answer the way it was asked: "in 10 minutes" or "at 5:30 PM".
     if how == "duration":
@@ -415,7 +426,7 @@ def list_reminders(now: datetime | None = None) -> Result:
 
     lines = []
     for reminder in waiting:
-        left = _describe_duration((reminder.when - now).total_seconds())
+        left = _roughly((reminder.when - now).total_seconds())
         what = reminder.message or ("an alarm" if reminder.kind == "alarm" else "a timer")
         lines.append(f"{what}, in {left}")
     count = len(waiting)

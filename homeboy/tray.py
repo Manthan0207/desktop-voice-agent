@@ -90,7 +90,15 @@ class Tray:
         """Forever: show the next picture of the current mood."""
         shown_mood = None
         frame = 0
+        told, told_at = "", 0.0
         while True:
+            # Something wrong? Tell them, but not the same thing over and over.
+            if status.problem:
+                if status.problem != told or time.time() - told_at > 60:
+                    self.notify(status.problem)
+                    told, told_at = status.problem, time.time()
+                status.problem = ""
+
             mood = status.mood()
             pictures = self.animations[mood]
             frame = frame + 1 if mood == shown_mood else 0

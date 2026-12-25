@@ -12,6 +12,10 @@ talking = False     # True while sound is coming out (set by speaker.py)
 # Set while the mic is muted: nothing may listen, and nothing half-heard may be used.
 muted = threading.Event()
 
+# Something the user should know about, in one clear sentence. The tray shows it as
+# a notification: when there's no internet, Homeboy can't say it out loud.
+problem = ""
+
 
 def mood() -> str:
     """The face to show now: a mood from icons.py."""

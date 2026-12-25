@@ -55,7 +55,7 @@ def weather(city: str = "") -> Result:
             "timezone": "auto",
         }).json()
     except (requests.RequestException, ValueError) as error:
-        log.warning("weather lookup failed: %s", error)
+        log.warning("weather lookup failed: %s", type(error).__name__)
         return Result(say="Sorry, I couldn't get the weather right now.")
 
     # Short and plain, so the LLM can't misread it. "degrees" instead of "°C",

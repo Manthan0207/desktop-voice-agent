@@ -2,9 +2,13 @@
 
 Uses Google's free speech recognition, so it needs internet.
 """
+import logging
+
 import speech_recognition as sr
 
 from homeboy import config, status
+
+log = logging.getLogger("homeboy")
 
 recognizer = sr.Recognizer()
 recognizer.dynamic_energy_threshold = True  # keep adjusting to room noise
@@ -53,6 +57,8 @@ def to_text(audio: sr.AudioData) -> str:
         return ""  # heard something, but couldn't make out the words
     except sr.RequestError as error:
         print(f"[stt] Google speech service error: {error}")
+        log.warning("Google speech recognition failed: %s", error)
+        status.problem = "I can't reach Google, so I can't understand you. Is the internet working?"
         return ""
 
 

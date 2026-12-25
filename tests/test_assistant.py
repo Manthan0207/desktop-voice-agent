@@ -107,14 +107,14 @@ def test_forget_everything_asks_first():
 # ----- Commands the LLM picks -----
 
 def test_llm_picks_are_asked_first(monkeypatch):
-    monkeypatch.setattr(assistant.config, "LLM_ACTS_WITHOUT_ASKING", False)
+    monkeypatch.setattr(assistant.storage, "get_setting", lambda name, default=None: False)
     command = assistant.command_from_llm({"name": "open", "args": {"name": "spotify"}})
     assert command.tool == "open" and command.details == {"name": "spotify"}
     assert command.unsure
 
 
 def test_llm_picks_can_be_trusted_if_switched_on(monkeypatch):
-    monkeypatch.setattr(assistant.config, "LLM_ACTS_WITHOUT_ASKING", True)
+    monkeypatch.setattr(assistant.storage, "get_setting", lambda name, default=None: True)
     assert not assistant.command_from_llm({"name": "open", "args": {"name": "spotify"}}).unsure
 
 
@@ -125,7 +125,7 @@ def test_llm_picks_that_dont_fit_are_dropped():
 
 
 def test_cancelling_all_always_asks_even_when_trusted(monkeypatch):
-    monkeypatch.setattr(assistant.config, "LLM_ACTS_WITHOUT_ASKING", True)
+    monkeypatch.setattr(assistant.storage, "get_setting", lambda name, default=None: True)
     speaker = SilentSpeaker()
     command = assistant.command_from_llm({"name": "reminder_cancel", "args": {"kind": "timer", "every": True}})
     assistant.use_tool(command, [], speaker, hear=lambda **_: "no")
@@ -177,7 +177,7 @@ def test_conversation_llm_pick_then_no_just_answers(monkeypatch):
 def test_cancel_without_saying_how_many_asks_first(monkeypatch):
     # The LLM said {"kind": "timer"} and left out "every". The tool's default is
     # "all of them", so that must be treated as risky too.
-    monkeypatch.setattr(assistant.config, "LLM_ACTS_WITHOUT_ASKING", True)
+    monkeypatch.setattr(assistant.storage, "get_setting", lambda name, default=None: True)
     speaker = SilentSpeaker()
     command = assistant.command_from_llm({"name": "reminder_cancel", "args": {"kind": "timer"}})
     assistant.use_tool(command, [], speaker, hear=lambda **_: "no")

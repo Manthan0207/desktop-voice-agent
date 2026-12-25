@@ -8,6 +8,7 @@ import pytest
 from langchain_anthropic import ChatAnthropic
 from langchain_openai import ChatOpenAI
 
+from homeboy.errors import explain
 from homeboy import config, llm, storage
 
 
@@ -70,7 +71,7 @@ def test_create_llm_picks_the_right_kind(monkeypatch):
 
 def test_missing_key_gives_a_clear_message(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    with pytest.raises(RuntimeError, match="GROQ_API_KEY is missing"):
+    with pytest.raises(RuntimeError, match="Your Groq key is missing"):
         llm.create_llm("groq", "some-model")
 
 
@@ -85,7 +86,8 @@ class FakeReply:
         self.status_code = status_code
 
     def raise_for_status(self):
-        pass
+        if self.status_code >= 400:
+            raise llm.requests.HTTPError(f"{self.status_code} Error", response=self)
 
     def json(self):
         return self.data
@@ -108,11 +110,42 @@ def test_ollama_model_list_shows_downloaded_models(monkeypatch):
 def test_wrong_key_says_so(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "gsk_wrong")
     monkeypatch.setattr(llm.requests, "get", lambda *args, **kwargs: FakeReply({}, status_code=401))
-    with pytest.raises(RuntimeError, match="refused the key"):
+    with pytest.raises(llm.requests.HTTPError) as caught:
         llm.list_models("groq")
+    assert explain(caught.value, "groq", "") == "Groq didn't accept your key. Check it on the Settings page."
 
 
 def test_model_list_needs_a_key_first(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
+    with pytest.raises(RuntimeError, match="Anthropic key"):
         llm.list_models("anthropic")
+
+
+# ----- Changing the model while Homeboy runs -----
+
+def test_a_new_model_or_key_is_used_without_a_restart(monkeypatch):
+    made = []
+    monkeypatch.setattr(llm, "create_llm", lambda provider, model: made.append((provider, model)) or object())
+    monkeypatch.setattr(llm, "_connected", None)
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    try:
+        storage.save_setting("llm_provider", "ollama")
+        storage.save_setting("llm_model", "small")
+        first = llm.chosen_llm()
+        assert llm.chosen_llm() is first  # nothing changed: the same connection
+
+        storage.save_setting("llm_model", "bigger")
+        assert llm.chosen_llm() is not first
+
+        storage.save_setting("llm_provider", "groq")
+        storage.save_key("GROQ_API_KEY", "old")
+        llm.chosen_llm()
+        # The Settings page is another program: it changes the file, not our environment.
+        storage.keys_file().write_text("GROQ_API_KEY='new'\n")
+        llm.chosen_llm()
+        assert llm._connected == ("groq", "bigger", "new")
+        assert made == [("ollama", "small"), ("ollama", "bigger"), ("groq", "bigger"), ("groq", "bigger")]
+    finally:
+        storage.save_setting("llm_provider", "ollama")
+        storage.save_setting("llm_model", "qwen2.5:3b")
+        storage.keys_file().unlink()

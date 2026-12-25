@@ -95,8 +95,14 @@ PROVIDERS = {
 
 # Which LLM to use, and which of its models. Pick them on the Settings page;
 # these are the defaults until you do.
-LLM_PROVIDER = storage.get_setting("llm_provider", "ollama")
-LLM_MODEL = storage.get_setting("llm_model", "qwen2.5:3b")
+LLM_PROVIDER = "ollama"
+LLM_MODEL = "qwen2.5:3b"
+
+
+def provider_name(provider: str) -> str:
+    """ "OpenAI (ChatGPT models)" -> "OpenAI" """
+    return PROVIDERS[provider]["label"].split(" (")[0]
+
 
 # Ollama only: how long it keeps the model in memory after the last question.
 # Loading it again takes a few extra seconds, but while loaded it uses about 2.2 GB of RAM.
@@ -135,12 +141,6 @@ Examples:
 NO_TOOLS_NOTE = """
 You can't look things up or control the PC in this answer. If asked for live facts, say you'd
 need to look that up, and that they can say "search for" and the topic."""
-
-# Whether the LLM's tool picks run without asking you. Off: Homeboy always asks
-# first ("Want me to open Spotify?"). Only switch it on for a strong model that
-# scores well on evals/llm_tool_selection.py. Risky tools always ask anyway.
-# Changed on the Settings page.
-LLM_ACTS_WITHOUT_ASKING = storage.get_setting("llm_acts_without_asking", False)
 
 
 # ---------- Long-term memory ----------
@@ -208,4 +208,9 @@ WEBSITES = {
 
 # Everything Homeboy does (commands it understood, apps it opened) is written here.
 LOG_FILE = storage.DATA_FOLDER / "homeboy.log"
+
+# What you say (your questions, searches and reminders) is left out of the log.
+# Set this to True for a while when Homeboy keeps misunderstanding you: then the
+# log shows what it heard. Passwords and PINs stay hidden even then.
+LOG_WHAT_YOU_SAY = False
 

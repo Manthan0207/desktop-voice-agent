@@ -145,7 +145,7 @@ def play_on_youtube(query: str) -> Result:
         if first_video:
             address = "https://www.youtube.com/watch?v=" + first_video.group(1)
     except requests.RequestException as error:
-        log.warning("YouTube search failed, opening the results page instead: %s", error)
+        log.warning("YouTube search failed, opening the results page instead: %s", type(error).__name__)
 
     act(f"open website {address}", lambda: webbrowser.open(address))
     return Result(say=f"Playing {query} on YouTube.")

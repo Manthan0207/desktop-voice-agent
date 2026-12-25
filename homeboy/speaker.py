@@ -164,6 +164,8 @@ class Speaker:
                 except Exception as error:  # e.g. no internet
                     print(f"[speaker] couldn't turn text into audio: {error}")
                     log.warning("couldn't turn text into audio: %s", error)
+                    if not status.problem:  # don't hide a more exact message
+                        status.problem = "I can't reach my voice service. Is the internet working?"
 
             # Mark it handled only after the audio is in the next queue,
             # so is_busy() never sees a moment where both queues look empty.

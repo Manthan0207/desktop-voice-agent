@@ -3,12 +3,13 @@
     uv run streamlit run app.py      (then click "settings" in the sidebar)
 
 Your choice is saved in your data folder (see homeboy/storage.py), and API keys
-in the .env file there. Restart Homeboy after saving so it uses the new model.
+in the .env file there. A running Homeboy uses them from the next question on.
 """
 import streamlit as st
 
 from homeboy import config, storage
-from homeboy.llm import list_models, try_model
+from homeboy.errors import explain
+from homeboy.llm import list_models, try_model, unload_model, warm_up
 
 st.set_page_config(page_title="Homeboy Settings", page_icon="⚙️")
 st.title("Settings")
@@ -45,7 +46,7 @@ try:
     models = list_models(provider)
 except Exception as error:
     models = []
-    st.error(f"Couldn't get the list of models: {error}")
+    st.error(explain(error, provider, ""))
 
 if models:
     current = saved_model if provider == saved_provider else None
@@ -60,13 +61,20 @@ if models:
                 reply, seconds = try_model(provider, model)
                 st.success(f"It works ({seconds:.1f} s): {reply}")
             except Exception as error:
-                st.error(f"It didn't work: {error}")
+                st.error(explain(error, provider, model))
 
     # 5. Save the choice.
     if right.button("Save", type="primary", use_container_width=True):
         storage.save_setting("llm_provider", provider)
         storage.save_setting("llm_model", model)
-        st.success(f"Saved: {provider} / {model}. Restart Homeboy to use it.")
+        if saved_provider == "ollama" and saved_model != model:
+            unload_model(saved_model)  # two models at once is a lot of memory
+        with st.spinner(f"Getting {model} ready..."):
+            problem = warm_up()
+        if problem:
+            st.warning(f"Saved, but there's a problem: {problem}")
+        else:
+            st.success(f"Saved: {provider} / {model}. Homeboy uses it from your next question.")
 
 # 6. May the LLM run the commands it picks without asking?
 st.subheader("Commands the LLM picks")
@@ -77,7 +85,7 @@ acts = st.toggle("Do them without asking (only for a strong model)",
                  value=storage.get_setting("llm_acts_without_asking", False))
 if acts != storage.get_setting("llm_acts_without_asking", False):
     storage.save_setting("llm_acts_without_asking", acts)
-    st.success("Saved. Restart Homeboy to use it.")
+    st.success("Saved.")
 if acts and saved_provider == "ollama":
     st.warning("Small local models pick the wrong command often (qwen2.5:3b: see "
                "evals/llm_tool_selection.py). Keep this off for them.")

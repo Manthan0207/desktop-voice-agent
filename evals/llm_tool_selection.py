@@ -22,15 +22,13 @@ import sys
 import time
 
 from evals.tool_cases import CASES, FRESH, MEMORY_CASES, MEMORY_FRESH, SECOND_ROUND
-from homeboy import config
-from homeboy.llm import build_messages, create_llm
+from homeboy.llm import build_messages, chosen_model, create_llm
 from homeboy.tools import LLM_TOOLS
 
 
 def main() -> None:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    provider = args[0] if len(args) > 0 else config.LLM_PROVIDER
-    model = args[1] if len(args) > 1 else config.LLM_MODEL
+    provider, model = args if len(args) == 2 else chosen_model()
     cases = CASES + SECOND_ROUND + MEMORY_CASES + FRESH + MEMORY_FRESH
     if "--sample" in sys.argv:
         cases = (FRESH + MEMORY_FRESH)[::3]  # every third fresh phrase: 20

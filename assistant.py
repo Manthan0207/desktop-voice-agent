@@ -26,7 +26,7 @@ import threading
 import time
 import winsound
 
-from homeboy import config, startup, status
+from homeboy import config, startup, status, storage
 from homeboy.barge_in import RATE
 from homeboy.interrupt import clear_interrupts, user_interrupted
 from homeboy.llm import stream_reply, warm_up
@@ -35,7 +35,7 @@ from homeboy.router import Command, tidy, understand
 from homeboy.speaker import Speaker
 from homeboy.stt import calibrate, listen, transcribe
 from homeboy.tools import TOOLS, apps, must_ask_first, reminders
-from homeboy.tools.base import Result
+from homeboy.tools.base import Result, private
 from homeboy.tray import Tray
 
 log = logging.getLogger("homeboy")
@@ -245,7 +245,8 @@ def run_tool(name: str, details: dict) -> Result:
     try:
         return TOOLS[name].run(**details)
     except Exception as error:
-        log.exception("tool %s failed", name)
+        log.error("tool %s failed: %s", name, type(error).__name__,
+                  exc_info=config.LOG_WHAT_YOU_SAY)  # the full error may contain your words
         print(f"[tool] {name} failed: {error}")
         return Result(say="Sorry, that didn't work.")
 
@@ -287,10 +288,10 @@ def command_from_llm(call: dict) -> Command | None:
     try:
         inspect.signature(TOOLS[name].run).bind(**details)  # the right inputs for that tool?
     except TypeError:
-        log.info("llm picked %s with wrong inputs %s", name, details)
+        log.info("llm picked %s with wrong inputs %s", name, private(details))
         return None
-    log.info("llm picked %s %s", name, details)
-    return Command(name, details, unsure=not config.LLM_ACTS_WITHOUT_ASKING)
+    log.info("llm picked %s %s", name, private(details))
+    return Command(name, details, unsure=not storage.get_setting("llm_acts_without_asking", False))
 
 
 def use_tool(command: Command, history: list[tuple[str, str]], speaker: Speaker,
@@ -309,7 +310,7 @@ def use_tool(command: Command, history: list[tuple[str, str]], speaker: Speaker,
         speaker.say_and_wait(action[0].upper() + action[1:] + "?")  # "Play it cool on YouTube?"
         reply = hear(wait_seconds=6, max_seconds=5)
         if not is_yes(reply):
-            log.info("user said no to: %s", action)
+            log.info("user said no to %s", command.tool)
             if command.unsure:
                 return None  # we guessed wrong: let the LLM answer what they said
             speaker.say_and_wait("Okay, I won't.")
@@ -406,10 +407,11 @@ def main() -> None:
     typing = parser.parse_args().type
 
     # Write what Homeboy does (commands, tools, errors) to homeboy.log.
-    logging.basicConfig(filename=config.LOG_FILE, encoding="utf-8", level=logging.INFO,
+    # Other libraries only get to write problems: the web search one would
+    # otherwise log the address of every search, with your words in it.
+    logging.basicConfig(filename=config.LOG_FILE, encoding="utf-8", level=logging.WARNING,
                         format="%(asctime)s %(levelname)s %(message)s")
-    for noisy in ("httpx", "httpx2"):  # skip a line for every web request the LLM makes
-        logging.getLogger(noisy).setLevel(logging.WARNING)
+    log.setLevel(logging.INFO)
 
     if not typing and startup.already_running():
         print("Homeboy is already running: look for its face next to the clock.")
@@ -423,7 +425,7 @@ def main() -> None:
     tray = Tray()
     tray.start()
     try:
-        run(tray=tray)
+        run()
     except Exception:
         # Without a terminal window, the log and a notification are the only signs.
         log.exception("Homeboy stopped because of an error")
@@ -434,7 +436,7 @@ def main() -> None:
         tray.stop()
 
 
-def run(typing: bool = False, tray: Tray | None = None) -> None:
+def run(typing: bool = False) -> None:
     """Get everything ready, then sleep, wake up and talk until the program is closed."""
     detector = None if typing else load_offline_detector()
     wake_word = config.WAKE_WORD
@@ -465,9 +467,7 @@ def run(typing: bool = False, tray: Tray | None = None) -> None:
 
     apps.start_loading_app_list()  # in the background, so "open X" is ready
     calibrate()  # measure room noise once, so the first question isn't cut off
-    brain_works = warm_up()  # load the LLM now, so the first answer is fast
-    if tray and not brain_works:
-        tray.notify("I can't reach my brain. Is Ollama running?")
+    warm_up()    # load the LLM now, so the first answer is fast
 
     if typing:
         print("Homeboy is running in typing mode. Type a question, Ctrl+C to quit.")
