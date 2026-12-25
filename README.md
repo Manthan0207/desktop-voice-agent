@@ -25,6 +25,15 @@ Right-click it for Settings, Memory, History, Mute the mic, **Start with Windows
 To run it without a terminal window: `.venv\Scripts\pythonw.exe assistant.py`
 (that's also what "Start with Windows" does).
 
+It also needs **PostgreSQL 16** with pgvector for your settings, reminders, memories and chats.
+Set it up once ([details](docs/HOW_IT_WORKS.md#where-your-data-lives)):
+
+```
+uv run --with zstandard python scripts/install_pgvector.py    # in a terminal run as administrator
+uv run python -m homeboy.setup_database
+ollama pull nomic-embed-text                                  # to find old chats by meaning
+```
+
 To use a different model, open the **Settings** page (from the tray menu, or
 `uv run streamlit run app.py`, then "settings" in the sidebar). You can pick any Ollama model you've downloaded, or an
 online one from OpenAI, Anthropic, Groq or OpenRouter with your own API key.
@@ -33,7 +42,7 @@ A running Homeboy uses the new model from your next question, no restart needed.
 If something's wrong (a wrong key, a limit reached, no credit, Ollama not running, no internet),
 Homeboy tells you what it is and what to do, out loud and as a Windows notification.
 
-Your settings, reminders, memories, API keys and the log are kept in your own data folder, not in the project:
+Your data is in your own PostgreSQL database. API keys and the log are in your data folder, not in the project:
 `C:\Users\<you>\AppData\Roaming\Homeboy` (set `HOMEBOY_DATA_DIR` to use another folder).
 
 ## Talking to it
@@ -81,7 +90,10 @@ pages/memory.py     The Memory page: see, edit and forget what Homeboy remembers
 pages/history.py    The History page: your chats, exactly as they were said
 homeboy/
     config.py       All settings: wake word, timeouts, voice speed, LLM providers, prompt
-    storage.py      Where your data lives: settings database (SQLite), API keys, log
+    storage.py      Where your data lives: the PostgreSQL connection, settings, API keys
+    tables.sql      All database tables
+    setup_database.py  Makes the database, once
+    chat_search.py  Hybrid search: finds old chats by words and by meaning (pgvector)
     stt.py          Speech to text: listens on the mic (Google)
     tts.py          Text to speech: turns text into audio (Microsoft Edge voices, online)
     speaker.py      Plays speech in the background, hears the mic at the same time, can stop mid-word
@@ -101,9 +113,11 @@ homeboy/
     wakeword.py     Offline wake word: hears "homeboy" on your PC (sherpa-onnx)
 evals/              Test sets: uv run python -m evals.tool_selection (router),
                     uv run python -m evals.llm_tool_selection (the LLM picking tools),
+                    uv run python -m evals.chat_search (finding old chats),
                     uv run python -m evals.memory_recall (answers from memory),
                     uv run python -m evals.wake_word (wake word)
-tests/              Automatic tests: uv run pytest
+tests/              Automatic tests: uv run pytest (they use a temporary part of the database)
+scripts/            install_pgvector.py: adds pgvector to PostgreSQL on Windows
 experiments/        Small test scripts, e.g. the echo cancellation test
 docs/               HOW_IT_WORKS.md: the plain-English guide
 ```
@@ -163,5 +177,4 @@ In order (details in [the guide](docs/HOW_IT_WORKS.md#whats-next-in-order)):
 - Search memories instead of sending all of them, past about 50.
 - Show which memory an answer used.
 - A private chat mode that doesn't use or save memory.
-- Finding old chats by meaning, not only by words.
 - Projects: chats and memories grouped together.

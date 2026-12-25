@@ -155,20 +155,34 @@ Whichever model you pick, it only talks. Tools are still chosen by the rules
 
 ### Where your data lives
 
-Your settings, API keys and the log are kept in one folder, separate from the code:
-`C:\Users\<you>\AppData\Roaming\Homeboy` (`storage.py`).
-
-| File | What's in it |
+| Where | What's in it |
 |---|---|
-| `homeboy.db` | Settings, reminders, memories and chats, in a small SQLite database |
-| `.env` | API keys saved from the Settings page |
-| `homeboy.log` | What Homeboy did |
+| **PostgreSQL**, database `homeboy` | Settings, reminders, memories and chats (all tables: `homeboy/tables.sql`) |
+| `.env` in your data folder | API keys and the database password |
+| `homeboy.log` in your data folder | What Homeboy did |
 
-Why not the project folder? Updating or re-downloading the code never touches
-your data, and personal files can't end up in git. SQLite saves each change
-completely or not at all, so a crash can't leave a half-written file.
-To keep the data somewhere else (for example a mounted volume in a container),
-set `HOMEBOY_DATA_DIR`.
+The data folder is `C:\Users\<you>\AppData\Roaming\Homeboy`, separate from the code: updating
+the code never touches your data, and your keys can't end up in git. (`HOMEBOY_DATA_DIR` changes it.)
+
+**Setting up the database, once.** You need PostgreSQL 16 on this PC.
+
+1. Add pgvector (search by meaning). In a terminal opened with "Run as administrator":
+   `uv run --with zstandard python scripts/install_pgvector.py`
+2. Make Homeboy's database. In a normal terminal: `uv run python -m homeboy.setup_database`
+   (it asks for the password of the `postgres` user, and doesn't save it)
+3. For the search by meaning: `ollama pull nomic-embed-text`
+
+Homeboy gets its own database user with a random password. That user can't touch your other
+databases. In **pgAdmin** you'll find everything under Databases → homeboy → Schemas → public → Tables.
+
+**Why PostgreSQL?** We started with SQLite, a single file, which is simpler for one person
+on one PC. PostgreSQL is what most server applications use, it searches by words and by
+meaning in one database (hybrid search), and it's ready if Homeboy ever serves more people.
+The price: it has to be running. If it isn't, Homeboy waits 30 seconds when it starts, then
+says so and stops. A reminder that's due is still said if the database fails meanwhile.
+
+**Installed or in Docker?** The installed one used 22 MB of memory here. Docker on Windows starts
+a whole Linux system for it, which by default may take up to half of the PC's memory.
 
 ---
 
@@ -604,9 +618,13 @@ who used it lost the chats in their UI. Two separate records is the fix recommen
 - Summaries and titles are made by the LLM **while Homeboy sleeps** (`tidy_chats.py`),
   and stop the moment you wake it. A summary only ever covers its own chat, and the
   History page shows it, so you can check it.
-- The search counts how many of your words each chat contains (SQLite's word index).
-  It finds "fixed" for "fixing", but not "holiday" for "trip". Searching by meaning can
-  be added later: the model for it (`nomic-embed-text`) is small.
+- **Hybrid search** (`chat_search.py`): by words ("wake word", names) and by meaning
+  ("that holiday thing" finds "Goa trip") together. While Homeboy sleeps, a small local model
+  (`nomic-embed-text`) turns each question with its answer into 768 numbers. Texts that mean
+  about the same get about the same numbers, and pgvector finds the nearest ones with an HNSW index.
+- Something always comes out nearest, even if nothing fits. So there are three outcomes:
+  sure (open it), not sure ("I'm not sure. Do you mean Goa trip plan, on Tuesday?"), and not found.
+- Without the model the search goes on by words. The texts never leave the PC for this.
 - Old chats go to the LLM as information, with no tools attached.
 - We don't use LangGraph's checkpointer: two small tables do the same job more simply.
   It makes sense once Homeboy does tasks of several steps.
@@ -621,7 +639,15 @@ saving off. Anything that looks like a password or PIN is hidden.
 page (`app.py`), or the other way round: each one reads what the other added, and goes on
 with whichever chat you used last. The chat page only talks: it can't set timers or open apps.
 
-**What the tests showed (25 Dec 2026, qwen2.5:3b):** 15/15 phrases written before the
+**How good is the search?** `evals/chat_search.py`: 30 chats, some alike on purpose, and 30
+questions that weren't used to set the limits (7 of them about something that isn't there):
+
+| | Right away | Asked, right one in it | Asked for nothing | Missed | Wrong chat opened |
+|---|---|---|---|---|---|
+| By words only | 22 | 1 | 2 | 4 | 1 |
+| **Words and meaning** | **26** | 1 | 2 | **0** | 1 |
+
+**What the other tests showed (25 Dec 2026, qwen2.5:3b):** 15/15 phrases written before the
 rules went the right way. In one long test chat, the summary kept 9 of 9 facts (names,
 dates, budget, hotel). That's one chat: check important things on the History page.
 For wordings the rules miss ("we once talked about fixing my bike"), the LLM can pick
@@ -720,7 +746,11 @@ pages/memory.py         Memory page: see, edit and forget what Homeboy remembers
 pages/history.py        History page: your chats, as they were said
 homeboy/
     config.py           ALL settings: wake word, voice, speed, LLM providers, timeouts, prompt
-    storage.py          Your data folder: settings database, API keys, log
+    storage.py          The database connection, settings, API keys
+    tables.sql          All tables of the PostgreSQL database
+    setup_database.py   Makes the database, once
+    chat_search.py      Finds old chats by words and meaning
+    sandbox.py          Temporary data for tests and evals, so they never touch yours
     stt.py              Ears: mic → text (Google)
     llm.py              Brain: streams the answer sentence by sentence
     tts.py              Mouth: text → sound (edge-tts)
@@ -751,6 +781,7 @@ evals/
     tool_selection.py   Checks the router against them
     llm_tool_selection.py  Checks how well the LLM picks tools, and how often it asks for nothing
     memory_recall.py    Checks the LLM answers from memory and admits what it doesn't know
+    chat_search.py      Checks that the right old chat is found, and nothing when nothing fits
     wake_word.py        Checks the wake word is heard, and sound-alikes don't wake it
 tests/                  Automatic tests (run with: uv run pytest)
 experiments/
@@ -764,6 +795,8 @@ docs/
 | Start the voice assistant (Ollama must be running) | `uv run assistant.py` |
 | Same, but type instead of talking | `uv run assistant.py --type` |
 | Check the tool router | `uv run python -m evals.tool_selection` |
+| Set up the database, once | `uv run python -m homeboy.setup_database` |
+| Check finding old chats | `uv run python -m evals.chat_search` |
 | Check the LLM picking tools | `uv run python -m evals.llm_tool_selection` (add `--chat` for chat phrases only) |
 | Check answers from memory (Ollama must be running) | `uv run python -m evals.memory_recall` |
 | Check the wake word (computer voices) | `uv run python -m evals.wake_word` |
@@ -847,5 +880,4 @@ Things big systems do that we left for later, and why:
 | **Search instead of sending all**: find the few memories that matter for the question (meaning + keyword search) | Only needed past about 50 memories |
 | **Show which memory was used** for an answer, like ChatGPT's "sources" | Nice to have once there are many memories |
 | **Private chat**: a mode that doesn't use or save memory, like ChatGPT's temporary chats | Switching memory off covers it for now |
-| **Finding chats by meaning** ("that holiday thing" finds "Goa trip") | Measured (25 Dec 2026) on 18 questions about 12 chats: searching by words found 8, the 3B LLM picking from the titles 11, by meaning (`nomic-embed-text`) 17. Next to build |
 | **Projects**: chats and memories grouped by project, like in ChatGPT | Threads and the search cover the start of it |
