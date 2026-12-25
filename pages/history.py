@@ -63,7 +63,7 @@ for chat in found[:show]:
                         chats.mark_misunderstood(message["number"], now)
                         st.rerun()
             if message["number"] == chat["summarized_up_to"]:
-                st.info(f"The LLM no longer gets the messages above word for word, only this summary: {chat['summary']}")
+                st.info(f"The LLM no longer gets the messages above word for word, only these notes:\n\n{chat['summary']}")
         if st.button("Go on with this chat", key=f"continue{chat['number']}"):
             st.session_state["chat"] = chat["number"]  # the chat page opens it (see app.py)
             st.switch_page("app.py")

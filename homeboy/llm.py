@@ -3,6 +3,7 @@
 Works with a local model through Ollama, or an online one (OpenAI, Anthropic,
 Groq, OpenRouter). Pick one on the Settings page, or see PROVIDERS in config.py.
 """
+import json
 import logging
 import os
 import re
@@ -14,6 +15,7 @@ from dotenv import load_dotenv
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from langchain_openai import ChatOpenAI
 
 from homeboy import config, status, storage
@@ -144,6 +146,63 @@ def chosen_llm() -> BaseChatModel:
     return _llm
 
 
+# ----- How much fits (the model's context window) -----
+
+OLLAMA_LIMIT = 4096  # what Ollama uses on a normal PC, also for models that could read more
+_limits = {}         # (provider, model) -> its limit, looked up once
+
+
+def tokens(text: str) -> int:
+    """About how many tokens a text is. (Counted in bytes: a Hindi letter costs more than an English one.)"""
+    return len(text.encode()) // 4 + 5
+
+
+def context_limit() -> int:
+    """How many tokens the chosen model can read, but at most MAX_CONTEXT."""
+    provider, model = chosen_model()
+    limit = None
+    try:
+        if provider == "ollama":  # what it's really loaded with. Not remembered: that can change
+            loaded = requests.get("http://127.0.0.1:11434/api/ps", timeout=2).json()["models"]
+            limit = next((m.get("context_length") for m in loaded if m["name"].startswith(model)), None) or OLLAMA_LIMIT
+        elif (provider, model) in _limits:
+            limit = _limits[provider, model]
+        elif provider in ("openai", "anthropic"):  # LangChain knows these
+            limit = (chosen_llm().profile or {}).get("max_input_tokens")
+        else:  # OpenRouter and Groq say it in their list of models
+            reply = requests.get(config.PROVIDERS[provider]["url"] + "/models", timeout=5, headers={
+                "Authorization": f"Bearer {os.getenv(config.PROVIDERS[provider]['key_name'], '')}"})
+            found = next((m for m in reply.json()["data"] if m["id"] == model), {})
+            limit = found.get("context_length") or found.get("context_window")
+    except Exception as error:  # no internet, no key...: then the question itself says what's wrong
+        log.info("couldn't look up the limit of %s: %s", model, type(error).__name__)
+        limit = OLLAMA_LIMIT if provider == "ollama" else None
+    if limit and provider != "ollama":
+        _limits[provider, model] = limit
+    return min(limit or config.MAX_CONTEXT, config.MAX_CONTEXT)
+
+
+TOOLS_SIZE = tokens(json.dumps([convert_to_openai_tool(tool) for tool in LLM_TOOLS]))
+
+
+def room_for_chat() -> int:
+    """How many tokens a chat may have before its older half is turned into notes."""
+    instructions = tokens(config.SYSTEM_PROMPT + config.TOOLS_NOTE + memory.for_the_prompt()) + TOOLS_SIZE
+    return max(500, int(context_limit() * config.SUMMARIZE_AT) - instructions)
+
+
+def chat_size(history: list[tuple[str, str]]) -> int:
+    return sum(tokens(text) for _, text in history)
+
+
+def newest_that_fit(history: list[tuple[str, str]], room: int) -> list[tuple[str, str]]:
+    """The newest messages that fit in this many tokens. At least the question itself."""
+    start = len(history) - 1
+    while start > 0 and chat_size(history[start - 1:]) <= room:
+        start -= 1
+    return history[start:]
+
+
 def report_problem(error: Exception) -> str:
     """Log an LLM error, show it as a notification, and return it as a clear sentence."""
     provider, model = chosen_model()
@@ -172,7 +231,7 @@ FACTS_NOTE = """
 If it doesn't answer the question, say you couldn't find that.]"""
 
 
-# Added to the instructions when the older part of a chat was summarized, or when
+# Added to the instructions when the older part of a chat was turned into notes, or when
 # something was looked up in an old chat.
 CHAT_SUMMARY_NOTE = """
 
@@ -197,13 +256,15 @@ def build_messages(history: list[tuple[str, str]], facts: str = "", tools: bool 
     instructions = config.SYSTEM_PROMPT.format(now=now) + tools_note + memory.for_the_prompt()
     messages = [SystemMessage(content=instructions)]
 
-    # A long chat starts with a summary of its older messages (see chats.py).
+    # A long chat starts with notes about its older messages (see chats.py).
     if history and history[0][0] == "summary":
         messages[0].content += CHAT_SUMMARY_NOTE.format(summary=history[0][1])
         history = history[1:]
 
-    # Then add the most recent messages of the conversation.
-    for role, text in history[-config.MAX_HISTORY:]:
+    # Then add the newest messages of the conversation, as many as fit.
+    room = (int(context_limit() * config.FULL_AT) - tokens(messages[0].content) - tokens(facts)
+            - (TOOLS_SIZE if tools else 0))
+    for role, text in newest_that_fit(history, room):
         if role == "user":
             messages.append(HumanMessage(content=text))
         else:
@@ -282,16 +343,16 @@ def get_reply(history: list[tuple[str, str]]) -> str:
     return " ".join(stream_reply(history))
 
 
-def ask_while_asleep(prompt: str) -> str | None:
-    """Ask the LLM something for Homeboy itself (a title, a summary), in the background.
+def ask_in_background(instructions: str, text: str) -> str | None:
+    """Ask the LLM something for Homeboy itself (a title, notes), while it sleeps or listens.
 
-    Stops as soon as the user wakes Homeboy up, so they never have to wait for it.
+    Stops as soon as the user asks something, so they never have to wait for it.
     Returns None if it was stopped, or didn't work: it can be tried again later.
     """
     answer = ""
     try:
-        for piece in chosen_llm().stream([HumanMessage(content=prompt)]):
-            if status.doing != "sleeping":
+        for piece in chosen_llm().stream([SystemMessage(content=instructions), HumanMessage(content=text)]):
+            if status.doing == "thinking":
                 return None
             answer += piece.text
     except Exception as error:
@@ -311,6 +372,7 @@ def warm_up() -> str | None:
         llm = chosen_llm()
         if chosen_model()[0] == "ollama":
             llm.invoke("hi")
+        context_limit()  # look it up now, so the first question doesn't wait for that
         return None
     except Exception as error:
         return report_problem(error)

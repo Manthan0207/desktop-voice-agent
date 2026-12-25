@@ -36,7 +36,7 @@ def find_chat(about: str = "", when: str = "", tell: bool = True, answer: str | 
     answer: what the user said when we asked which one.
     """
     if when == "earlier":
-        if chats.current.messages and _mentions(about, [text for _, text in chats.for_llm()]):
+        if chats.current.messages and _mentions(about, [text for _, text in chats.current.messages[-10:]]):
             old = [chat for chat in chats.find(about) if chat["number"] != chats.current.number]
             if about and len(old) == 1 and old[0]["sure"]:  # an old chat fits too, so ask
                 if answer is None:
@@ -44,7 +44,7 @@ def find_chat(about: str = "", when: str = "", tell: bool = True, answer: str | 
                                   needs_answer=True)
                 if _means_old_one(answer, old[0]):
                     return _open(old[0], about, tell)
-            return Result()  # the LLM still sees that part of this chat, so it can just answer
+            return Result()  # it was said just now, so the LLM can answer by itself
         here = chats.current.number
         if about and here and _mentions(about, [m["text"] for m in chats.messages_of(here)]):
             return Result(facts=f"From earlier in this chat:\n{chats.notes_about(here, about)}")

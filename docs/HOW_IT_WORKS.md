@@ -605,21 +605,54 @@ questions and answers that belong together. You never manage them by voice.
 | "which hotel did you suggest last time" | "Last time", "earlier" or "a few days ago" can be this chat or an old one. It looks in this chat first (also in parts the LLM no longer sees), then in old ones. If both fit, it asks: "In this chat, or in Goa trip plan, on Tuesday?" A clear day ("yesterday") searches only that day |
 | Nothing fits | "I couldn't find a chat about quantum physics." It doesn't make something up |
 
-**What you see and what the LLM gets are kept apart.** A long chat doesn't fit in the
-LLM's memory, so older messages are summarized for it. The messages themselves are
-never changed or deleted by that. For a chat of 24 messages:
+**What you see and what the LLM gets are kept apart.** A long chat doesn't fit in the LLM's
+memory (its **context window**), so the older half becomes short notes. The messages themselves
+are never changed or deleted by that:
 
 | | Contains |
 |---|---|
-| You, on the History page | All 24, exactly as they were said |
-| The LLM | A summary of messages 1 to 14, then 15 to 24 word for word |
+| You, on the History page | Every message, exactly as it was said |
+| The LLM | Notes about the older part ("- Rahul has a peanut allergy."), then the newer part word for word |
 
-LangChain's own summarizing tool replaces the old messages with the summary; people
-who used it lost the chats in their UI. Two separate records is the fix recommended there.
+**How long is too long?** That depends on the model, so Homeboy looks up its real limit
+(`context_limit` in `llm.py`) and works in tokens (about 4 letters each), not in messages:
 
-- Summaries and titles are made by the LLM **while Homeboy sleeps** (`tidy_chats.py`),
-  and stop the moment you wake it. A summary only ever covers its own chat, and the
-  History page shows it, so you can check it.
+| | |
+|---|---|
+| The limit | What the model can read: Ollama says how it loaded the model (4,096 on a normal PC, though qwen2.5:3b could do 32,768), OpenRouter and Groq list it, LangChain knows it for OpenAI and Anthropic. Never more than our own `MAX_CONTEXT` (8,000): longer is slower, and online models charge for every token |
+| 70% full (`SUMMARIZE_AT`) | The older half is turned into notes. Instructions and tools count too |
+| 85% full (`FULL_AT`) | If that couldn't happen yet, the oldest messages are left out of the question. The rest is for the answer |
+
+**How the notes are made** (`tidy_chats.py`):
+
+1. The LLM gets the notes so far and the older half, without commands like "volume up". It writes
+   the complete new notes: one short fact per line, 100 to 400 words depending on the model.
+2. That's normally one question. Only a chat that's much too long (you switched to a smaller model)
+   goes in parts, each saved right away. Ollama would otherwise cut off the text without an error.
+3. Code checks the answer. It leaves out double lines and any line with a number nobody said. If the
+   LLM copied the chat, or forgot much of the old notes, nothing is saved and it tries again later.
+4. It happens while Homeboy sleeps, or while it listens if the chat gets too long during a talk. It
+   stops the moment you ask something.
+
+**What the test showed (25 Dec 2026, `evals/chat_notes.py`):** three made-up chats, 25 facts. "Kept"
+means in the notes, or still there word for word. Before this, the 3B model mostly copied the chat.
+
+| Model | Kept | Wrong | Written twice | Per question |
+|---|---|---|---|---|
+| `qwen2.5:3b` (on this PC) | 23 of 25 | 0 | 0 | 8 s |
+| `nvidia/nemotron-3.5-lightning:free` (OpenRouter) | 25 of 25 | 0 | 0 | 45 to 111 s (free, and it thinks a lot) |
+
+It's not the same every time: an earlier run with the 3B model kept 5 of 8 facts of one chat. In a
+chat of 222 messages it kept 11 of 12 facts in four parts, but still said they'd rent a scooter
+after that changed to taxis. "What did you say earlier about..." finds the exact messages.
+
+What we tried and didn't keep: comparing facts by meaning to remove double ones ("Rahul can't eat
+peanuts" and "*Priya* can't eat peanuts" score the same as a real repeat), and one fact per topic
+or person (the 3B model then mixed up people and overwrote facts, which is worse than a repeat).
+For later, with a stronger model: a second question that checks the notes, like Gemini CLI does.
+The 3B model found nothing wrong when we tried it.
+
+- Titles are made by the LLM too, while Homeboy sleeps.
 - **Hybrid search** (`chat_search.py`): by words ("wake word", names) and by meaning
   ("that holiday thing" finds "Goa trip") together. While Homeboy sleeps, a small local model
   (`embeddinggemma`) turns each question with its answer into 768 numbers. Texts that mean
@@ -629,8 +662,7 @@ who used it lost the chats in their UI. Two separate records is the fix recommen
   Then it says so and names the closest three: "Is it one of those?"
 - Without the model the search goes on by words. The texts never leave the PC for this.
 - Old chats go to the LLM as information, with no tools attached: the messages that fit the
-  question best, the last six, and the summary if there is one. Only chats of more than 20
-  messages get a summary; shorter ones don't need it.
+  question best, the last six, and the notes if there are any (only long chats have them).
 - We don't use LangGraph's checkpointer: two small tables do the same job more simply.
   It makes sense once Homeboy does tasks of several steps.
 
@@ -658,8 +690,7 @@ Letting the 3B LLM suggest related words first ("holiday" → "vacation, travel,
 searching again brought nothing with the better model, and took 2 to 3 seconds. So we left it out.
 
 **What the other tests showed (25 Dec 2026, qwen2.5:3b):** 15/15 phrases written before the
-rules went the right way. In one long test chat, the summary kept 9 of 9 facts (names,
-dates, budget, hotel). That's one chat: check important things on the History page.
+rules went the right way.
 For wordings the rules miss ("we once talked about fixing my bike"), the LLM can pick
 the search itself, at any moment in a chat. It doesn't ask first, because looking in your own
 chats is harmless. But don't count on the 3B model for this: it did in 2 of 3 in a small try, and
@@ -776,7 +807,7 @@ homeboy/
     tray.py             The face next to the clock, and its menu
     icons.py            Draws the face, one short animation per mood
     chats.py            Your chats: saving, finding, and what the LLM gets of them
-    tidy_chats.py       Titles and summaries, made while Homeboy sleeps
+    tidy_chats.py       Titles, and notes about long chats, made in the background
     errors.py           Turns LLM errors into clear sentences: what's wrong, what to do
     status.py           What Homeboy is doing now, and whether the mic is muted
     startup.py          Start with Windows, and only one Homeboy at a time
@@ -798,6 +829,7 @@ evals/
     llm_tool_selection.py  Checks how well the LLM picks tools, and how often it asks for nothing
     memory_recall.py    Checks the LLM answers from memory and admits what it doesn't know
     chat_search.py      Checks that the right old chat is found, and nothing when nothing fits
+    chat_notes.py       Counts what the notes about a long chat kept, lost, got wrong or repeated
     wake_word.py        Checks the wake word is heard, and sound-alikes don't wake it
 tests/                  Automatic tests (run with: uv run pytest)
 experiments/
@@ -813,6 +845,7 @@ docs/
 | Check the tool router | `uv run python -m evals.tool_selection` |
 | Set up the database, once | `uv run python -m homeboy.setup_database` |
 | Check finding old chats | `uv run python -m evals.chat_search` |
+| Check the notes about long chats | `uv run python -m evals.chat_notes` (add a provider and model to try another one) |
 | Check the LLM picking tools | `uv run python -m evals.llm_tool_selection` (add `--chat` for chat phrases only) |
 | Check answers from memory (Ollama must be running) | `uv run python -m evals.memory_recall` |
 | Check the wake word (computer voices) | `uv run python -m evals.wake_word` |

@@ -119,8 +119,15 @@ def provider_name(provider: str) -> str:
 # Loading it again takes a few extra seconds, but while loaded it uses about 2.2 GB of RAM.
 OLLAMA_KEEP_ALIVE = "30m"
 
-# How many past messages the LLM sees. Older ones are left out.
-MAX_HISTORY = 20
+# How much an LLM can read at once is counted in tokens (about 4 letters each), and every
+# model has its own limit. Homeboy uses that limit, but never more than this: a longer
+# text is slower, and online models charge for every token of it.
+MAX_CONTEXT = 8000
+
+# When this much of the limit is full, the older half of the chat is turned into notes.
+SUMMARIZE_AT = 0.7
+# If that couldn't happen yet, the oldest messages are left out from here on (the rest is for the answer).
+FULL_AT = 0.85
 
 # Instructions for the LLM. {now} is replaced with the current date and time.
 SYSTEM_PROMPT = """You are Homeboy, a friendly voice assistant running on the user's Windows PC.

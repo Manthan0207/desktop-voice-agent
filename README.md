@@ -103,7 +103,7 @@ homeboy/
     tray.py         The face next to the clock, and its menu
     icons.py        Draws the face: sleeping, listening, thinking, talking, muted
     chats.py        Your chats: saving, finding, and what the LLM gets of them
-    tidy_chats.py   Titles and summaries for chats, made while Homeboy sleeps
+    tidy_chats.py   Titles, and notes about long chats, made in the background
     errors.py       Turns LLM errors into clear sentences ("Your Groq key is missing...")
     status.py       What Homeboy is doing right now, and whether the mic is muted
     startup.py      Start with Windows, and only one Homeboy at a time
@@ -115,6 +115,7 @@ homeboy/
 evals/              Test sets: uv run python -m evals.tool_selection (router),
                     uv run python -m evals.llm_tool_selection (the LLM picking tools),
                     uv run python -m evals.chat_search (finding old chats),
+                    uv run python -m evals.chat_notes (notes about long chats),
                     uv run python -m evals.memory_recall (answers from memory),
                     uv run python -m evals.wake_word (wake word)
 tests/              Automatic tests: uv run pytest (they use a temporary part of the database)

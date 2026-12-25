@@ -52,10 +52,10 @@ def is_on() -> bool:
 # ----- The chat you're in now -----
 
 def for_llm() -> list[tuple[str, str]]:
-    """What the LLM gets of this chat: a summary (if there is one) with what was looked up
-    in an old chat, and the newest messages."""
+    """What the LLM gets of this chat: notes about the older part (if there are any) with what
+    was looked up in an old chat, and the newer messages. (llm.py leaves out what doesn't fit.)"""
     summary = "\n\n".join(text for text in (current.summary, current.looked_up) if text)
-    return ([("summary", summary)] if summary else []) + current.messages[-config.MAX_HISTORY:]
+    return ([("summary", summary)] if summary else []) + current.messages
 
 
 def save_turn(question: str, answer: str, tool: str = "") -> None:
@@ -224,9 +224,17 @@ def set_title(number: int, title: str) -> None:
         db.execute("UPDATE chats SET title = %s WHERE number = %s", (title, number))
 
 
-def set_summary(number: int, summary: str, up_to: int) -> None:
-    """Save a summary of the messages up to this one. If it's the current chat, use it right away."""
+def not_summarized(number: int) -> list[dict]:
+    """The messages of a chat that aren't in its notes yet."""
+    return _rows("""SELECT messages.* FROM messages JOIN chats ON chats.number = chat
+                    WHERE chat = %s AND messages.number > summarized_up_to ORDER BY messages.number""", (number,))
+
+
+def set_summary(number: int, summary: str, up_to: int, how_many: int) -> None:
+    """Save the notes about the messages up to this one (how_many more than last time).
+    If it's the current chat, use them right away."""
     with storage.database() as db:
         db.execute("UPDATE chats SET summary = %s, summarized_up_to = %s WHERE number = %s", (summary, up_to, number))
     if current.number == number:
-        open_chat(number)
+        current.summary = summary
+        del current.messages[:how_many]

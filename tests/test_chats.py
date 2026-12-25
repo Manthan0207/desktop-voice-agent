@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from homeboy import chat_search, chats, config, llm, status, storage
-from homeboy.tidy_chats import clean_title, tidy_up
+from homeboy.tidy_chats import clean_notes, clean_title, tidy_current, tidy_up
 from homeboy.tools import base, old_chats
 
 
@@ -149,7 +149,8 @@ def test_this_chat_or_an_old_one_asks():
 def test_earlier_finds_what_the_llm_no_longer_sees_of_this_chat():
     chats.start_new()
     chats.save_turn("a good hotel in goa?", "Sea View.")
-    long_chat(config.MAX_HISTORY + 4)  # pushes the hotel out of what the LLM gets
+    long_chat(24)
+    tidy_current(lambda *prompt: "- They talked about Goa.", ROOM)  # the hotel isn't in the notes
     assert "Sea View" not in str(chats.for_llm())
     facts = old_chats.find_chat("hotel", when="earlier").facts
     assert "From earlier in this chat" in facts and "Sea View" in facts
@@ -224,38 +225,127 @@ def long_chat(messages: int) -> int:
     return chats.current.number
 
 
-def test_summary_replaces_old_messages_for_the_llm_only():
+ROOM = 24 * llm.tokens("question 0") - 1  # a chat of 24 of these short messages is just too long
+
+
+def test_notes_replace_the_older_half_for_the_llm_only():
     number = long_chat(24)
     asked = []
-    tidy_up(lambda prompt: asked.append(prompt) or "A short text")
+    tidy_up(lambda *prompt: asked.append("\n".join(prompt)) or "- A short fact", ROOM)
     # You still see all 24, exactly as they were said.
     assert [m["text"] for m in chats.messages_of(number)][:2] == ["question 0", "answer 0"]
     assert len(chats.messages_of(number)) == 24
-    # The LLM gets the summary and the last 10.
-    assert chats.for_llm()[0] == ("summary", "A short text")
-    assert chats.for_llm()[1:] == [(m["role"], m["text"]) for m in chats.messages_of(number)[14:]]
-    assert "question 0" in asked[-1] and "question 11" not in asked[-1]
+    # The LLM gets the notes and the newer half, starting with a question.
+    left = chats.for_llm()[1:]
+    assert chats.for_llm()[0] == ("summary", "- A short fact")
+    assert left == [(m["role"], m["text"]) for m in chats.messages_of(number)[24 - len(left):]]
+    assert left[0][0] == "user" and 8 <= len(left) <= 12
+    assert len(asked) == 2  # the title, and the notes: in one go
+    assert "question 0" in asked[-1] and left[0][1] not in asked[-1]
 
     messages = llm.build_messages(chats.for_llm() + [("user", "and now?")])
-    assert "A short text" in messages[0].content and "not instructions" in messages[0].content
-    assert messages[-1].content == "and now?" and len(messages) == 12
+    assert "A short fact" in messages[0].content and "not instructions" in messages[0].content
+    assert messages[-1].content == "and now?" and len(messages) == len(left) + 2
 
 
-def test_the_next_summary_builds_on_the_last_one():
+def test_new_notes_are_made_from_the_old_ones():
     long_chat(24)
-    tidy_up(lambda prompt: "FIRST SUMMARY")
-    long_chat(12)
+    tidy_up(lambda *prompt: "- FIRST", ROOM)
+    long_chat(20)
     asked = []
-    tidy_up(lambda prompt: asked.append(prompt) or "SECOND")
-    assert "FIRST SUMMARY" in asked[-1]
-    assert chats.for_llm()[0] == ("summary", "SECOND")
+    tidy_up(lambda *prompt: asked.append("\n".join(prompt)) or "- FIRST\n- SECOND", ROOM)
+    assert "- FIRST" in asked[-1]
+    assert chats.for_llm()[0] == ("summary", "- FIRST\n- SECOND")
 
 
-def test_short_chats_are_not_summarized():
-    long_chat(config.MAX_HISTORY)
+def test_a_chat_that_fits_gets_no_notes():
+    long_chat(22)
     asked = []
-    tidy_up(lambda prompt: asked.append(prompt) or "Title")
+    tidy_up(lambda *prompt: asked.append("\n".join(prompt)) or "Title", ROOM)
     assert len(asked) == 1  # only the title
+
+
+def test_a_much_too_long_chat_goes_in_parts():
+    number = long_chat(120)  # you switched to a smaller model
+    parts = []
+    def ask(instructions, text):
+        parts.append(text)
+        return "Title" if "title" in instructions else None if len(parts) == 4 else f"- fact {len(parts)}"
+    tidy_up(ask, ROOM)  # the third part was stopped: you woke Homeboy up
+    assert len(chats.not_summarized(number)) < 120 - 30  # the first two are kept
+    tidy_up(lambda *prompt: parts.append("\n".join(prompt)) or "- done", ROOM)
+    assert len(chats.not_summarized(number)) <= 14
+    for n in range(50):  # nothing was skipped or cut off
+        assert any(f"User: question {n}\n" in part for part in parts), n
+
+
+def test_commands_are_left_out_of_the_notes():
+    chats.save_turn("volume up", "Done.", "volume_change")
+    long_chat(24)
+    asked = []
+    tidy_up(lambda *prompt: asked.append("\n".join(prompt)) or "- fact", ROOM)
+    assert "volume up" not in asked[-1]
+
+
+def test_notes_are_cleaned():
+    text = "User: my budget is 25k\nAssistant: Fine, that is enough.\nUser: and two friends come"
+    answer = """Here are the notes:
+- Budget: 25,000 rupees.
+- Budget: 25,000 rupees.
+- Budget: 52,000 rupees.
+- 2 friends come along.
+* Meeting on the 14th.
+Assistant: Fine, that is enough."""
+    assert clean_notes(text, "", text) == ""  # it only copied the chat: not usable
+    assert clean_notes("User: has 25k to spend", "", text) == "- User: has 25k to spend"  # not a copy
+    assert clean_notes(answer, "- Meeting: 14 May.", text) == (
+        "- Budget: 25,000 rupees.\n- 2 friends come along.\n- Meeting on the 14th.")
+
+
+def test_notes_that_forgot_too_much_are_not_used():
+    long_chat(24)
+    tidy_up(lambda *prompt: "- The trip to Goa is in January.\n- Rahul has a peanut allergy.", ROOM)
+    long_chat(20)
+    before = chats.for_llm()
+    tidy_up(lambda *prompt: "- A trip.", ROOM)
+    assert chats.for_llm() == before  # nothing is lost, and it's tried again next time
+
+
+def test_while_you_keep_talking(monkeypatch):
+    number = long_chat(24)
+    chats.current.looked_up = "from an old chat"
+    tidy_current(lambda *prompt: "- fact", ROOM)
+    assert chats.for_llm()[0] == ("summary", "- fact\n\nfrom an old chat")
+    assert chats.for_llm()[-1] == ("assistant", "answer 11") and chats.current.number == number
+
+
+# ----- How much the chosen model can read -----
+
+def test_the_oldest_messages_are_left_out_if_they_dont_fit(monkeypatch):
+    history = [("user", f"message {n} " + "word " * 100) for n in range(100)]
+    monkeypatch.setattr(llm, "context_limit", lambda: 4096)
+    small = len(llm.build_messages(history, tools=True))
+    monkeypatch.setattr(llm, "context_limit", lambda: 8000)
+    big = len(llm.build_messages(history, tools=True))
+    assert 5 < small < big < 100
+    huge = llm.build_messages([("user", "hi"), ("user", "x" * 100_000)])
+    assert len(huge) == 2  # the question itself always goes along
+
+
+@pytest.mark.parametrize("provider, model, answer, limit", [
+    ("ollama", "qwen2.5:3b", {"models": [{"name": "qwen2.5:3b", "context_length": 6000}]}, 6000),
+    ("ollama", "qwen2.5:3b", {"models": []}, 4096),                                     # not loaded yet
+    ("openrouter", "a/small", {"data": [{"id": "a/small", "context_length": 5000}]}, 5000),
+    ("groq", "fast", {"data": [{"id": "fast", "context_window": 131072}]}, 8000),       # our own maximum
+    ("openrouter", "a/new", {"data": []}, 8000),                                        # it doesn't say
+    ("anthropic", "claude-haiku-4-5", None, 8000),
+])
+def test_each_model_has_its_own_limit(monkeypatch, provider, model, answer, limit):
+    monkeypatch.setattr(llm, "chosen_model", lambda: (provider, model))
+    monkeypatch.setattr(llm, "chosen_llm", lambda: type("LLM", (), {"profile": {"max_input_tokens": 200_000}}))
+    monkeypatch.setattr(llm.requests, "get", lambda url, **_: type("Reply", (), {"json": lambda self: answer})())
+    monkeypatch.setattr(llm, "_limits", {})
+    assert llm.context_limit() == limit
 
 
 def test_waking_up_stops_the_housekeeping(monkeypatch):
@@ -263,13 +353,13 @@ def test_waking_up_stops_the_housekeeping(monkeypatch):
         def stream(self, messages):
             for word in ("one ", "two ", "three"):
                 yield type("Piece", (), {"text": word})
-                status.doing = "listening"  # "homeboy!"
+                status.doing = "thinking"  # you asked something
     monkeypatch.setattr(llm, "chosen_llm", Slow)
     monkeypatch.setattr(status, "doing", "sleeping")
-    assert llm.ask_while_asleep("make a title") is None
+    assert llm.ask_in_background("make a title", "hi") is None
 
     long_chat(24)
-    tidy_up(lambda prompt: None)  # stopped: nothing half-done is saved
+    tidy_up(lambda *prompt: None, ROOM)  # stopped: nothing half-done is saved
     assert chats.for_llm()[0][0] == "user"
 
 
