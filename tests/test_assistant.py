@@ -7,6 +7,7 @@ from datetime import datetime
 import pytest
 
 import assistant
+from homeboy import chats
 from homeboy.router import Command
 from homeboy.tools import base, reminders
 
@@ -152,7 +153,7 @@ def test_conversation_llm_pick_then_yes(monkeypatch):
     base.done.clear()
     replies = iter(["yes", None])  # then silence, so the conversation ends
     speaker = SilentSpeaker()
-    assistant.have_conversation([], "skip this one", speaker, "homeboy", greet=False,
+    assistant.have_conversation("skip this one", speaker, "homeboy", greet=False,
                                 hear=lambda **_: next(replies), typed=True)
     assert speaker.said[0] == "Press the next key?"
     assert len(base.done) == 1  # the key was pressed (in pretend mode)
@@ -169,11 +170,11 @@ def test_conversation_llm_pick_then_no_just_answers(monkeypatch):
     monkeypatch.setattr(assistant, "understand", lambda said: None)
     replies = iter(["no", None])
     speaker = SilentSpeaker()
-    history = []
-    assistant.have_conversation(history, "what's the capital of france", speaker, "homeboy", greet=False,
+    chats.start_new()
+    assistant.have_conversation("what's the capital of france", speaker, "homeboy", greet=False,
                                 hear=lambda **_: next(replies), typed=True)
     assert calls == ["with tools", "no tools"]   # asked, you said no, so it just answered
-    assert history[-1] == ("assistant", "Paris.")
+    assert chats.for_llm() == [("user", "what's the capital of france"), ("assistant", "Paris.")]
 
 
 def test_cancel_without_saying_how_many_asks_first(monkeypatch):
@@ -204,3 +205,34 @@ def test_log_files_roll_over_and_old_ones_are_deleted(monkeypatch, tmp_path):
             handler.close()
         root.setLevel(root_level)
         log.setLevel(log_level)
+
+
+def test_a_found_chat_becomes_the_current_one(monkeypatch):
+    # The question that found it, and its answer, belong to the old chat.
+    chats.delete([chat["number"] for chat in chats.all_chats()])
+    chats.start_new()
+    chats.save_turn("help me plan a trip to goa", "Sure, how many days?")
+    goa = chats.current.number
+    chats.start_new()
+    seen = {}
+    def fake_answer(history, speaker, facts="", picked=None):
+        seen["facts"] = facts
+        return "Yes, we were planning your Goa trip.", ""
+    monkeypatch.setattr(assistant, "answer_out_loud", fake_answer)
+    assistant.have_conversation("what did we say about the goa trip", SilentSpeaker(), "homeboy",
+                                greet=False, hear=lambda **_: None, typed=True)
+    assert "how many days" in seen["facts"]
+    assert chats.current.number == goa
+    assert [m["text"] for m in chats.messages_of(goa)][-1] == "Yes, we were planning your Goa trip."
+
+
+def test_new_chat_by_voice(monkeypatch):
+    chats.start_new()
+    chats.save_turn("hi", "Hello!")
+    before = len(chats.all_chats())
+    speaker = SilentSpeaker()
+    assistant.have_conversation("start a new chat", speaker, "homeboy", greet=False,
+                                hear=lambda **_: None, typed=True)
+    assert speaker.said == ["Okay, new chat. What's up?"]
+    assert chats.for_llm() == []
+    assert len(chats.all_chats()) == before  # saying "new chat" doesn't leave an empty one behind

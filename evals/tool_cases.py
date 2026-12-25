@@ -177,7 +177,7 @@ SECOND_ROUND = [
     ("I'm feeling cold", None, {}),
     ("give me a riddle", None, {}),
     ("what should I eat tonight", None, {}),
-    ("remind me what we were talking about", None, {}),
+    ("remind me what we were talking about", "chat_find", {}),  # was: no tool, until chats were saved
     ("what time should I go to bed", None, {}),
     ("search engines are interesting", None, {}),
     ("who is your creator", None, {}),
@@ -270,7 +270,7 @@ MEMORY_CASES = [
     ("forget everything", "memory_forget_all", {}),
     ("forget everything you know about me", "memory_forget_all", {}),
     # Should NOT use a tool:
-    ("do you remember what we talked about", None, {}),
+    ("do you remember what we talked about", "chat_find", {}),  # was: no tool, until chats were saved
     ("I can't remember where I put my keys", None, {}),
     ("remember when we went to Goa", None, {}),
     ("can you remember what I said earlier", None, {}),
@@ -300,4 +300,46 @@ MEMORY_FRESH = [
     ("forget the last thing and tell me a joke", None, {}),
     ("how do I forget someone", None, {}),
     ("remember to drink water", None, {}),
+]
+
+# ----- Old chats: written before the chat rules, so FRESH stays honest -----
+CHAT_CASES = [
+    ("new chat", "chat_new", {}),
+    ("start a new chat", "chat_new", {}),
+    ("can you start a new conversation", "chat_new", {}),
+    ("do you know about the project we were working on", "chat_find", {"about": ""}),
+    ("do you know about the project we are working on", "chat_find", {"about": ""}),
+    ("do you remember the Goa trip we were planning", "chat_find", {"about": "goa trip", "tell": False}),
+    ("what did we talk about yesterday", "chat_find", {"about": "", "when": "yesterday"}),
+    ("what did we decide about the wake word", "chat_find", {"about": "wake word", "tell": True}),
+    ("find our chat about python decorators", "chat_find", {"about": "python decorators"}),
+    ("search my old chats for pasta", "chat_find", {"about": "pasta"}),
+    ("continue our chat about the resume", "chat_find", {"about": "resume"}),
+    ("continue where we left off", "chat_find", {"about": ""}),
+    ("go back to our conversation about guitar chords", "chat_find", {"about": "guitar chords"}),
+    # Should NOT look in old chats:
+    ("continue the story", None, {}),
+    ("tell me about the project manager role", None, {}),
+    ("do you know about the French revolution", None, {}),
+    ("what should we talk about", None, {}),
+    ("how do I start a new chat on WhatsApp", None, {}),
+]
+
+CHAT_FRESH = [
+    ("hey do you know about that app we were building last week", "chat_find", {}),
+    ("what were we discussing last time", "chat_find", {}),
+    ("can you find the conversation where we talked about my diet", "chat_find", {}),
+    ("open our old chat on machine learning", "chat_find", {}),
+    ("remember the recipe we talked about", "chat_find", {}),
+    ("start a fresh conversation", "chat_new", {}),
+    ("what did I ask you yesterday", "chat_find", {}),
+    ("pick up where we stopped", "chat_find", {}),
+    ("look through our past chats for the router problem", "chat_find", {}),
+    # Should NOT look in old chats:
+    ("let's talk about something new", None, {}),
+    ("do you know the song we built this city", None, {}),
+    ("what did we do wrong in the exam", None, {}),
+    ("is there a chat app for windows", None, {}),
+    ("do you remember the movie Titanic", None, {}),
+    ("what did Gandhi talk about in his speeches", None, {}),
 ]

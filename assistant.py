@@ -27,16 +27,17 @@ import time
 import winsound
 from logging.handlers import RotatingFileHandler
 
-from homeboy import config, startup, status, storage
+from homeboy import chats, config, startup, status, storage
 from homeboy.barge_in import RATE
 from homeboy.interrupt import clear_interrupts, user_interrupted
-from homeboy.llm import stream_reply, warm_up
+from homeboy.llm import ask_while_asleep, stream_reply, warm_up
 from homeboy.phrases import find_wake_word, is_goodbye, is_yes
 from homeboy.router import Command, tidy, understand
 from homeboy.speaker import Speaker
 from homeboy.stt import calibrate, listen, transcribe
 from homeboy.tools import TOOLS, apps, must_ask_first, reminders
 from homeboy.tools.base import Result, may_log_words, private
+from homeboy.tidy_chats import tidy_up
 from homeboy.tray import Tray
 
 log = logging.getLogger("homeboy")
@@ -336,11 +337,12 @@ def use_tool(command: Command, history: list[tuple[str, str]], speaker: Speaker,
     return result.say, ""
 
 
-def have_conversation(history: list[tuple[str, str]], question: str, speaker: Speaker,
+def have_conversation(question: str, speaker: Speaker,
                       wake_word: str, greet: bool, hear=hear_by_voice, typed: bool = False) -> None:
     """Answer questions until the user goes quiet or says goodbye.
 
-    history:   the conversation so far. New messages are added to it.
+    Every question and answer is saved in the current chat (see chats.py).
+
     question:  what they said right after the wake word ("" if nothing).
     speaker:   used to talk.
     wake_word: the word that wakes Homeboy, used in the goodbye message.
@@ -378,7 +380,8 @@ def have_conversation(history: list[tuple[str, str]], question: str, speaker: Sp
             speaker.say_and_wait(config.FAREWELL.format(wake_word=wake_word))
             return
 
-        history.append(("user", question))
+        chats.check_current()  # time for a new chat?
+        history = chats.for_llm() + [("user", question)]
 
         # A command for a tool ("open spotify")? Otherwise the LLM answers.
         # 1. The rules: a clear command ("open spotify")?
@@ -391,14 +394,20 @@ def have_conversation(history: list[tuple[str, str]], question: str, speaker: Sp
             outcome = answer_out_loud(history, speaker, picked=picked)
             if picked:  # it picked a tool instead of answering
                 llm_command = command_from_llm(picked[0])
-                outcome = use_tool(llm_command, history, speaker, hear) if llm_command else None
+                command = llm_command
+                outcome = use_tool(command, history, speaker, hear) if command else None
 
         # 3. You said no to a guess, or the LLM's pick didn't fit: just answer, no tools.
         if outcome is None:
+            command = None
             outcome = answer_out_loud(history, speaker)
 
-        answer, question = outcome
-        history.append(("assistant", answer))
+        # Saved only now, because finding an old chat makes that one the current chat:
+        # then this question and its answer belong there. ("New chat" itself isn't worth saving.)
+        answer, next_question = outcome
+        if command is None or command.tool != "chat_new":
+            chats.save_turn(question, answer, command.tool if command else "")
+        question = next_question
         # question is now what they said while interrupting, or "" to listen for the next one.
 
 
@@ -445,7 +454,8 @@ def run(typing: bool = False) -> None:
     wake_word = config.WAKE_WORD
 
     speaker = Speaker()
-    history: list[tuple[str, str]] = []  # remembered until you close the program
+    chats.delete_old()
+    chats.continue_last()  # restarted in the middle of a chat? Then go on with it
 
     bell = ReminderBell(speaker)
     reminders.on_due = bell.on_due
@@ -482,12 +492,13 @@ def run(typing: bool = False) -> None:
             try:
                 if typing:
                     # No wake word needed: every line you type is for Homeboy.
-                    have_conversation(history, "", speaker, wake_word, greet=False,
+                    have_conversation("", speaker, wake_word, greet=False,
                                       hear=hear_typed, typed=True)
                     continue
 
                 # While asleep, reminders can be said right away.
                 status.doing = "sleeping"
+                threading.Thread(target=tidy_up, args=(ask_while_asleep,), daemon=True).start()
                 bell.ring()
                 bell.safe_now.set()
                 try:
@@ -501,7 +512,7 @@ def run(typing: bool = False) -> None:
                 print("(woke up)")
                 status.doing = "thinking"
                 # The offline detector already beeped, so no spoken greeting needed.
-                have_conversation(history, question, speaker, wake_word,
+                have_conversation(question, speaker, wake_word,
                                   greet=detector is None, hear=hear_voice)
                 print(f"(sleeping, say '{wake_word}' to wake me)")
 

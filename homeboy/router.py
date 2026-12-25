@@ -140,6 +140,46 @@ def memory_rule(text: str) -> Command | None:
     return None
 
 
+# The pieces of "do you know about the project we were working on":
+OUR = r"(?:the|our|my|that|this|your|old|past|previous|earlier|last)"
+CHAT = r"(?:chats?|conversations?|discussions?)"
+WE_WERE = (r"(?:we|i|you and i) (?:(?:were|was|are|am|have been|had been) "
+           r"(?:working|talking|building|planning|making|doing|discussing|writing|creating|learning|studying)"
+           r"|talked|discussed|spoke|chatted)\b.*")
+WE_SAID = r"(?:talk|talking|talked|discuss|discussing|discussed|say|saying|ask|decide|deciding|plan|planning|work|working)"
+
+# When it was. The first group limits the search, the others are too vague for that.
+CHAT_WHEN = re.compile(r"\b(?:(today|yesterday|last week|last month)|last time|earlier|before|recently|the other day)\b")
+# "the project" or "that thing" doesn't say which one: then the latest chats are offered.
+SAYS_NOTHING = re.compile(r"\b(?:the|our|my|that|this|a|an|old|project|thing|things|stuff|topic|you|we|i|where|talked|about)\b")
+
+
+def chat_rule(text: str) -> Command | None:
+    if re.fullmatch(r"(?:(?:start|open|begin|create) )?(?:a )?(?:new|fresh) (?:chat|conversation)|start over", text):
+        return Command("chat_new")
+
+    found = (
+        # "find our chat about python", "continue our conversation about the resume"
+        re.fullmatch(rf"(?:find|search|open|check|show me|go back to|go to|continue|resume|look (?:in|into|through|for))"
+                     rf"(?: in| through)?(?: {OUR})+ {CHAT}(?:(?: (?:about|for|on|where))(?P<about> .+))?", text)
+        # "do you remember the goa trip we were planning"
+        or re.fullmatch(rf"(?:do you (?:still )?(?:know|remember|recall)|remember|remind me)(?: about| of)? "
+                        rf"(?P<about>{OUR} .+?) (?:that )?{WE_WERE}", text)
+        # "what did we decide about the wake word", "remind me what we were talking about"
+        or re.fullmatch(rf"(?:do you (?:still )?remember |remind me |tell me )?what (?:(?:did|were) )?(?:we|i)(?: were)? "
+                        rf"{WE_SAID}(?: you)?(?: about| on)?(?P<about> .+)?", text)
+        or re.fullmatch(r"(?:let's )?(?:continue|carry on|pick up|go on) (?:from )?where we (?:left off|stopped)(?P<about>)", text)
+    )
+    if not found:
+        return None
+    tell = re.search(r"\bwhat (?:did|were|we|i)\b", text) is not None  # they want to know what was said
+    about = found["about"] or ""
+    when = CHAT_WHEN.search(text)
+    about = SAYS_NOTHING.sub(" ", CHAT_WHEN.sub(" ", about))
+    return Command("chat_find", {"about": " ".join(about.split()), "when": (when[1] or "") if when else "",
+                                 "tell": tell})
+
+
 def media_rule(text: str) -> Command | None:
     if re.fullmatch(
         r"(?:pause|resume|unpause|play)(?: the| my)?(?: music| song| video| playback| media| it)?|"
@@ -355,6 +395,7 @@ def needs_internet_rule(text: str) -> Command | None:
 # first; the broader "sounds like a weather/news question" rules come last.
 RULES = [
     memory_rule,
+    chat_rule,
     reminder_rule,
     media_rule,
     volume_rule,

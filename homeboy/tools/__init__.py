@@ -18,7 +18,7 @@ from typing import Callable, Literal
 
 from langchain_core.tools import tool
 
-from homeboy.tools import apps, memory, pc, reminders, search, weather
+from homeboy.tools import apps, memory, old_chats, pc, reminders, search, weather
 from homeboy.tools.base import Result
 
 
@@ -48,6 +48,8 @@ TOOLS = {
     "memory_forget":   Tool(memory.forget_memory, "forget that"),
     "memory_forget_all": Tool(memory.forget_everything, "forget everything I remember about you",
                               ask_first=True),
+    "chat_new":        Tool(old_chats.new_chat, "start a new chat"),
+    "chat_find":       Tool(old_chats.find_chat, "look for {about} in our old chats"),
     "weather":         Tool(weather.weather, "check the weather", looks_up=True),
     "search":          Tool(search.search, "search the web for {query}", looks_up=True),
 }
@@ -194,7 +196,17 @@ def search_for_llm(query: str):
     return search.search(query)
 
 
+@tool("chat_find", parse_docstring=True)
+def chat_find_for_llm(about: str):
+    """Look in earlier conversations with the user, when they refer to one that isn't in this chat.
+
+    Args:
+        about: what that conversation was about, in a few words
+    """
+    return old_chats.find_chat(about)
+
+
 LLM_TOOLS = [open_for_llm, youtube_for_llm, media_for_llm, volume_change_for_llm,
              volume_set_for_llm, mute_for_llm, battery_for_llm, time_for_llm, date_for_llm,
              reminder_set_for_llm, reminder_list_for_llm, reminder_cancel_for_llm,
-             weather_for_llm, search_for_llm]
+             weather_for_llm, search_for_llm, chat_find_for_llm]

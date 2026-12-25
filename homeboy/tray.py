@@ -1,7 +1,7 @@
 """The tray icon: Homeboy's little face next to the clock.
 
 The face shows what it's doing (see icons.py), and a right-click opens the menu:
-Settings, Memory, Mute the mic, Start with Windows, Quit.
+Settings, Memory, History, Mute the mic, Start with Windows, Quit.
 
 The menu and the animation run on their own threads, so they work while the
 assistant is busy listening or talking.
@@ -60,6 +60,7 @@ class Tray:
             menu=pystray.Menu(
                 item("Settings", lambda: self.open_page("settings")),
                 item("Memory", lambda: self.open_page("memory")),
+                item("History", lambda: self.open_page("history")),
                 pystray.Menu.SEPARATOR,
                 item("Mute the mic", self.switch_mute, checked=lambda _: status.muted.is_set()),
                 item("Start with Windows", self.switch_startup,
@@ -142,7 +143,7 @@ class Tray:
         os._exit(0)
 
     def open_page(self, page: str) -> None:
-        """Open the Settings or Memory page. The first time it takes a few seconds."""
+        """Open the Settings, Memory or History page. The first time it takes a few seconds."""
         threading.Thread(target=self._open_page, args=(page,), daemon=True).start()
 
     def _open_page(self, page: str) -> None:

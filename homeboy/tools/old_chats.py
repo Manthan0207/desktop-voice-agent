@@ -1,0 +1,108 @@
+"""Voice commands for chats: start a new one, or find an old one.
+
+    "new chat"                                        -> the next question starts fresh
+    "do you know about the project we were working on" -> finds that chat and goes on with it
+
+If several chats fit, Homeboy asks which one. By voice it names three at most
+(nobody remembers a longer list); the History page shows them all.
+"""
+import re
+from datetime import datetime, timedelta
+
+from homeboy import chats
+from homeboy.tools.base import Result
+
+# "yesterday" -> from how many days ago, until how many days ago.
+WHEN = {"today": (0, 0), "yesterday": (1, 1), "last week": (1, 14), "last month": (1, 62)}
+
+WHICH = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2,
+         "one": 0, "1": 0, "two": 1, "2": 1, "three": 2, "3": 2}
+
+
+def new_chat() -> Result:
+    chats.start_new()
+    return Result(say="Okay, new chat. What's up?")
+
+
+def find_chat(about: str = "", when: str = "", tell: bool = True, answer: str | None = None) -> Result:
+    """Find an old chat, and make it the current one.
+
+    about:  what it was about ("goa trip"), or "" for the latest ones.
+    when:   "yesterday", "last week"... or "".
+    tell:   True if they want to know something from it ("what did we decide about...").
+            False if they only want to go on with it ("do you know about...").
+    answer: what the user said when we asked which one.
+    """
+    if not about and not when and chats.current.messages:
+        return _go_on_with_current()  # "what were we talking about": this chat, right now
+
+    first_day = last_day = None
+    if when:
+        most, least = WHEN[when]
+        first_day, last_day = datetime.now() - timedelta(days=most), datetime.now() - timedelta(days=least)
+    found = chats.find(about, first_day, last_day)
+
+    if not found:
+        off = "" if chats.is_on() else " Saving chats is switched off."
+        what = f" about {about}" if about else ""
+        return Result(say=f"I couldn't find a chat{what}{' from ' + when if when else ''}.{off}")
+
+    if len(found) == 1:
+        return _open(found[0], about, tell)
+
+    options = found[:3]
+    if answer is not None:
+        chosen = _which_one(answer, options)
+        return _open(chosen, about, tell) if chosen else Result(say="Okay, never mind.")
+
+    names = [f"{chat['title']}, {_day(chat['last_used'])}" for chat in options]
+    more = f"I found {len(found)}. The latest are: " if len(found) > 3 else f"I found {len(found)}: "
+    return Result(say=more + "; ".join(names[:-1]) + "; and " + names[-1] + ". Which one?",
+                  needs_answer=True)
+
+
+def _open(chat: dict, about: str, tell: bool) -> Result:
+    chats.open_chat(chat["number"])
+    if not tell:
+        return Result(say=f"Yes, I remember: {chat['title']}, {_day(chat['last_used'])}. Let's go on from there.")
+    return Result(facts=f"From an earlier chat between the user and you, {_day(chat['last_used'])}, "
+                        f"about: {chat['title']}\n{chats.notes_about(chat['number'], about)}")
+
+
+def _go_on_with_current() -> Result:
+    said = "\n".join(f"{'User' if role == 'user' else 'Homeboy' if role == 'assistant' else 'Summary'}: {text}"
+                     for role, text in chats.for_llm()[-8:])
+    return Result(facts=f"What was said in this chat so far:\n{said}")
+
+
+def _which_one(answer: str, options: list[dict]) -> dict | None:
+    """Which chat did they mean? "Goa", "the one from yesterday", "the second one"."""
+    words = re.findall(r"\w+", answer.lower())
+    if not words or words[0] in ("no", "none", "neither"):
+        return None
+
+    # The option that shares the most words with the answer. This goes first:
+    # in "the goa one", "one" isn't a number.
+    def shared(chat: dict) -> int:
+        name = re.findall(r"\w+", f"{chat['title']} {_day(chat['last_used'])}".lower())
+        return len({w for w in words if len(w) > 2} & set(name) - {"the", "one", "chat", "about"})
+
+    best = max(options, key=shared)
+    if shared(best) > max(shared(chat) for chat in options if chat is not best):
+        return best
+
+    if "last" in words:  # the last one we said
+        return options[-1]
+    for word, place in WHICH.items():  # "one" comes late in WHICH, so in "the second one" the "second" counts
+        if word in words:
+            return options[place] if place < len(options) else None
+    return None
+
+
+def _day(moment: str) -> str:
+    """ "today", "yesterday", "on Tuesday" or "on 3 December" """
+    moment = datetime.fromisoformat(moment)
+    days = (datetime.now().date() - moment.date()).days
+    if days < 2:
+        return "yesterday" if days == 1 else "today"
+    return f"on {moment:%A}" if days < 7 else f"on {moment.day} {moment:%B}"

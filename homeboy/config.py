@@ -33,6 +33,15 @@ WAKE_SPELLINGS = ["homeboy", "home boy"]
 WAKE_THRESHOLD = 0.25
 
 
+# ---------- Chats ----------
+
+# After this many quiet minutes, the next question starts a new chat (a "thread").
+NEW_CHAT_AFTER_MINUTES = 30
+
+# Chats are deleted this many days after you last used them. Changed on the History page.
+KEEP_CHATS_DAYS = 90
+
+
 # ---------- Tray icon ----------
 
 # The Settings and Memory pages open at http://127.0.0.1:<this number>.
