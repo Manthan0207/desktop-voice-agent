@@ -18,8 +18,15 @@ You need [Ollama](https://ollama.com) running with the model downloaded:
 ollama pull qwen2.5:3b
 ```
 
-To use a different model, open the **Settings** page (`uv run streamlit run app.py`,
-then "settings" in the sidebar). You can pick any Ollama model you've downloaded, or an
+While the voice assistant runs, its **face is in the tray**, next to the clock (it may be behind
+the `^` arrow; drag it out to keep it visible). It sleeps ("z z z"), listens, thinks and talks along.
+Right-click it for Settings, Memory, Mute the mic, **Start with Windows**, and Quit.
+
+To run it without a terminal window: `.venv\Scripts\pythonw.exe assistant.py`
+(that's also what "Start with Windows" does).
+
+To use a different model, open the **Settings** page (from the tray menu, or
+`uv run streamlit run app.py`, then "settings" in the sidebar). You can pick any Ollama model you've downloaded, or an
 online one from OpenAI, Anthropic, Groq or OpenRouter with your own API key.
 Restart Homeboy after saving.
 
@@ -71,6 +78,10 @@ homeboy/
     speaker.py      Plays speech in the background, hears the mic at the same time, can stop mid-word
     barge_in.py     Notices you talking over Homeboy (removes its own voice from the mic first)
     interrupt.py    Backup interrupt: a key press
+    tray.py         The face next to the clock, and its menu
+    icons.py        Draws the face: sleeping, listening, thinking, talking, muted
+    status.py       What Homeboy is doing right now, and whether the mic is muted
+    startup.py      Start with Windows, and only one Homeboy at a time
     llm.py          The brain: streams the LLM's answer sentence by sentence (Ollama, OpenAI, Anthropic, Groq, OpenRouter)
     phrases.py      Checks what you said: the wake word? goodbye? a clear yes?
     router.py       Picks the tool for a command (rules, no LLM)
@@ -122,7 +133,7 @@ In order (details in [the guide](docs/HOW_IT_WORKS.md#whats-next-in-order)):
    87 of 90 times; the best local model 78, mostly mishearing Indian names and places
    ("Ahmedabad" → "a metabod"). Later: a local model as the offline fallback, and "hotwords"
    to help with names. Details in [the guide](docs/HOW_IT_WORKS.md#speech-to-text-google-or-on-your-pc).
-2. **Start with Windows**, plus a tray icon.
+2. ~~Start with Windows, plus a tray icon~~: done.
 3. **Small fixes**: rounder times in the reminder list; keep what you say out of the log.
 4. **Voice on your PC** (Piper or Kokoro), optional: with step 1, Homeboy works fully offline.
 5. **Multi-step tasks** ("find a recipe and set a timer for it"): an agent that plans several

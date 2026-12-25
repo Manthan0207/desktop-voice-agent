@@ -55,6 +55,38 @@ It is built from five parts, like a person:
 6. **Back to sleep** after 15 seconds of silence, or if you say "bye",
    "go to sleep", "that's all", "never mind" and similar.
 
+### The face next to the clock
+
+While the voice assistant runs, a small animated face sits in the tray (`tray.py`,
+drawn in code by `icons.py`):
+
+| Face | Meaning |
+|---|---|
+| Purple, eyes closed, an orange "z" floating up | Asleep, waiting for "homeboy" |
+| Green, blinking, with sound waves | Listening to you |
+| Orange, eyes wandering | Thinking (or still starting up) |
+| Blue, mouth moving | Talking |
+| Red, crossed-out eyes | The mic is muted |
+
+Right-click it for the menu:
+
+- **Settings** and **Memory** open those pages. The first time takes up to 15 seconds,
+  because their little web server starts then. Only your own PC can open them.
+- **Mute the mic** really closes the microphone (we checked with Windows' own list of
+  recording programs). If you mute while talking, the half-recorded sound is thrown
+  away, never sent to Google. Homeboy finishes its answer first, and reminders are
+  still said out loud.
+- **Start with Windows** is off until you tick it. It adds Homeboy to your own startup
+  programs (no admin rights), without a terminal window. Unticking removes it, and
+  you can also see it in Task Manager under "Startup apps".
+- **Quit** stops everything.
+
+Without a terminal window you can't press a key to interrupt, so just talk over it.
+Problems then show up as a Windows notification and in `homeboy.log`.
+
+The animation costs less than 1% of one CPU core. To see all the faces:
+`uv run python -m homeboy.tray`.
+
 ---
 
 ## 3. How Homeboy talks quickly
@@ -488,7 +520,9 @@ one was due, it goes off as soon as it wakes up.
 | The LLM returns an empty answer | Says "Hmm, I've got nothing on that one." |
 | No internet for the voice | Prints an error and stays silent for that sentence |
 | Mic unplugged or any other error | Prints the error, waits 2 seconds, keeps running |
-| Ctrl+C | Quits cleanly |
+| Ctrl+C, or Quit in the tray menu | Quits cleanly |
+| You start a second Homeboy | It says one is already running, and stops |
+| Ollama isn't running when Homeboy starts | A Windows notification says so |
 
 ### A crash we found and fixed
 
@@ -603,6 +637,10 @@ homeboy/
     speaker.py          Plays sound and hears the mic together, can stop mid-word
     barge_in.py         "Is the user talking over me?" (echo filter + 3 checks)
     interrupt.py        Backup interrupt: a key press
+    tray.py             The face next to the clock, and its menu
+    icons.py            Draws the face, one short animation per mood
+    status.py           What Homeboy is doing now, and whether the mic is muted
+    startup.py          Start with Windows, and only one Homeboy at a time
     phrases.py          "Was that the wake word?" / "goodbye?" / "a clear yes?"
     router.py           "Which tool does the user want?" (rules, no LLM)
     tools/
@@ -668,7 +706,7 @@ Everything is in `homeboy/config.py`. The LLM can also be picked on the Settings
 | # | Step | Why |
 |---|---|---|
 | 6 | ~~Speech to text on your PC~~ | **Measured, not switched (20 Dec 2026).** Google stays: see "Speech to text: Google or on your PC?" below |
-| 7 | **Start with Windows**, plus a tray icon (Settings, Memory, mute the mic, quit) | So it's always there, like a real product |
+| 7 | ~~Start with Windows, plus a tray icon~~ | **Done (25 Dec 2026)**: see "The face next to the clock" in section 2 |
 | 8 | **Small fixes**: reminder list says "in 2 hours", not "in 1 hour 59 minutes and 52 seconds"; keep what you say out of `homeboy.log` (the first piece of redaction) | Polish and privacy |
 | 9 | **Voice on your PC** (Piper or Kokoro) instead of Microsoft Edge voices, optional | With step 6, Homeboy works fully offline. Only if it sounds good enough |
 | 10 | **Multi-step tasks** ("find a pasta recipe and set a timer for it"): the LLM plans several tool calls in a row, like an agent. Probably with LangChain's agent loop and its built-in approval step (`HumanInTheLoopMiddleware`) | Needs a stronger model, and a design talk first |
