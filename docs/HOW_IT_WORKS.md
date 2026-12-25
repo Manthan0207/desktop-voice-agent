@@ -1,13 +1,16 @@
-# How Homeboy works
+# How Desktop Voice Agent works
 
-A plain-English guide to what Homeboy is made of, how a conversation flows,
-and how it handles the tricky cases. Last updated: 13 December 2026.
+A plain-English guide to what the agent is made of, how a conversation flows,
+and how it handles the tricky cases. Last updated: 26 December 2026.
+
+In the code the agent still has its working name, Homeboy: the `homeboy/` folder, the data folder
+`AppData\Roaming\Homeboy`, and the default wake word "homeboy" (you can change it in `homeboy/config.py`).
 
 ---
 
-## 1. What Homeboy is
+## 1. What the agent is
 
-Homeboy is a voice assistant that runs on your PC. You say "homeboy", ask a
+The agent is a voice assistant that runs on your PC. You say "homeboy", ask a
 question out loud, and it answers out loud. No clicking.
 
 It is built from five parts, like a person:
@@ -17,7 +20,7 @@ It is built from five parts, like a person:
 | Ears | Turns your speech into text | Google speech recognition (`SpeechRecognition` library) | Online |
 | Brain | Thinks of an answer | `qwen2.5:3b` through **Ollama** | On your PC |
 | Mouth | Turns the answer into speech | **edge-tts** (Microsoft Edge voices) | Online |
-| Echo filter | Removes Homeboy's own voice from the mic, so you can talk over it | **pywebrtc-audio** (WebRTC echo cancellation) | On your PC |
+| Echo filter | Removes the agent's own voice from the mic, so you can talk over it | **pywebrtc-audio** (WebRTC echo cancellation) | On your PC |
 | Hands | Does things: opens apps, sets timers, checks the weather (section 6) | Our own rules + small tools | On your PC (weather and search go online) |
 
 ---
@@ -35,14 +38,14 @@ It is built from five parts, like a person:
         └────────────────────────────┘
 ```
 
-1. **Sleeping.** Homeboy listens all the time, but **on your PC only**: a small
+1. **Sleeping.** The agent listens all the time, but **on your PC only**: a small
    offline model (`wakeword.py`) listens for "homeboy". Nothing is sent anywhere
    until you say it. When it hears it, it beeps.
 2. **Awake.** It records what you say with the wake word, so "homeboy, what time
    is it" works in one go, and so does "homeboy" … *beep* … "what time is it".
    Only that recording goes to Google to be turned into text. If you only said
    "homeboy", it waits for your question.
-   (If the offline model can't start, Homeboy falls back to the old way: everything
+   (If the offline model can't start, the agent falls back to the old way: everything
    it hears goes to Google to spot "homeboy".)
 3. **Thinking.** First the **router** checks if it's a command for a tool
    ("open Spotify", "set a timer for 5 minutes"). If so, the tool does it
@@ -50,7 +53,7 @@ It is built from five parts, like a person:
    the LLM (the brain). It writes the answer a few words at a time.
 4. **Talking.** Each finished sentence is spoken right away, while the LLM is
    still writing the next one.
-5. **Again.** After answering, Homeboy listens for your next question. You don't
+5. **Again.** After answering, the agent listens for your next question. You don't
    need to say "homeboy" again during a conversation.
 6. **Back to sleep** after 15 seconds of silence, or if you say "bye",
    "go to sleep", "that's all", "never mind" and similar.
@@ -74,9 +77,9 @@ Right-click it for the menu:
   because their little web server starts then. Only your own PC can open them.
 - **Mute the mic** really closes the microphone (we checked with Windows' own list of
   recording programs). If you mute while talking, the half-recorded sound is thrown
-  away, never sent to Google. Homeboy finishes its answer first, and reminders are
+  away, never sent to Google. The agent finishes its answer first, and reminders are
   still said out loud.
-- **Start with Windows** is off until you tick it. It adds Homeboy to your own startup
+- **Start with Windows** is off until you tick it. It adds the agent to your own startup
   programs (no admin rights), without a terminal window. Unticking removes it, and
   you can also see it in Task Manager under "Startup apps".
 - **Quit** stops everything.
@@ -89,14 +92,14 @@ The animation costs less than 1% of one CPU core. To see all the faces:
 
 ---
 
-## 3. How Homeboy talks quickly
+## 3. How the agent talks quickly
 
-Two tricks make Homeboy start talking about 2.5 seconds after you stop.
+Two tricks make the agent start talking about 2.5 seconds after you stop.
 
 ### Trick 1: streaming the answer
 
 The LLM doesn't send its answer all at once. It sends small pieces of a few
-letters each. Homeboy collects them, and as soon as a full sentence is ready
+letters each. The agent collects them, and as soon as a full sentence is ready
 (it ends with `.`, `!` or `?`), that sentence goes off to be spoken.
 
 ```
@@ -127,7 +130,7 @@ sentence 2. So there are no gaps between sentences.
 
 Ollama takes about 6 seconds to load the model the first time, but only about
 2 seconds to answer once it's loaded. So:
-- Homeboy loads the model when it starts (`warm_up()`), so your first question
+- The agent loads the model when it starts (`warm_up()`), so your first question
   isn't slow.
 - It tells Ollama to keep the model in memory for 30 minutes after the last
   question (`OLLAMA_KEEP_ALIVE` in `config.py`). While loaded it uses about
@@ -136,20 +139,20 @@ Ollama takes about 6 seconds to load the model the first time, but only about
 ### Choosing a different brain (the Settings page)
 
 Open `uv run streamlit run app.py` and click "settings" in the sidebar. There you:
-1. Pick a provider: Ollama (on your PC), OpenAI, Anthropic, Groq or OpenRouter.
+1. Pick a provider: Ollama (on your PC), OpenAI, Anthropic, Groq, OpenRouter or Hugging Face.
 2. Paste an API key for online providers. It's saved, then only its last 4
    letters are ever shown again.
 3. Pick a model. The list comes from the provider itself, so new models show up
    on their own. For Ollama it's the models you've downloaded.
 4. Press **Test** to check it works and see how fast it is, then **Save**.
-5. That's it: a running Homeboy uses it from your next question. Leaving an Ollama
+5. That's it: a running the agent uses it from your next question. Leaving an Ollama
    model also frees its memory (about 2 GB for the 3B one).
 
 Under "Long chats" you can change when a chat's older part becomes notes (at most 32,000 tokens
 at first) and how long those notes may be (800 words). The page shows what that means for your
 model. Why these numbers: see "Chats" in section 7.
 
-How it works: Ollama, OpenAI, Groq and OpenRouter all speak the same OpenAI-style
+How it works: Ollama, OpenAI, Groq, OpenRouter and Hugging Face all speak the same OpenAI-style
 API, so one `ChatOpenAI` handles them; only the address, key and model change.
 Anthropic uses `ChatAnthropic`. Both come from LangChain and work the same way,
 so the rest of the code doesn't care which brain is used.
@@ -163,7 +166,7 @@ Whichever model you pick, it only talks. Tools are still chosen by the rules
 |---|---|
 | **PostgreSQL**, database `homeboy` | Settings, reminders, memories and chats (all tables: `homeboy/tables.sql`) |
 | `.env` in your data folder | API keys and the database password |
-| `homeboy.log` in your data folder | What Homeboy did |
+| `homeboy.log` in your data folder | What the agent did |
 
 The data folder is `C:\Users\<you>\AppData\Roaming\Homeboy`, separate from the code: updating
 the code never touches your data, and your keys can't end up in git. (`HOMEBOY_DATA_DIR` changes it.)
@@ -172,17 +175,17 @@ the code never touches your data, and your keys can't end up in git. (`HOMEBOY_D
 
 1. Add pgvector (search by meaning). In a terminal opened with "Run as administrator":
    `uv run --with zstandard python scripts/install_pgvector.py`
-2. Make Homeboy's database. In a normal terminal: `uv run python -m homeboy.setup_database`
+2. Make the agent's database. In a normal terminal: `uv run python -m homeboy.setup_database`
    (it asks for the password of the `postgres` user, and doesn't save it)
 3. For the search by meaning: `ollama pull embeddinggemma`
 
-Homeboy gets its own database user with a random password. That user can't touch your other
+The agent gets its own database user with a random password. That user can't touch your other
 databases. In **pgAdmin** you'll find everything under Databases → homeboy → Schemas → public → Tables.
 
 **Why PostgreSQL?** We started with SQLite, a single file, which is simpler for one person
 on one PC. PostgreSQL is what most server applications use, it searches by words and by
-meaning in one database (hybrid search), and it's ready if Homeboy ever serves more people.
-The price: it has to be running. If it isn't, Homeboy waits 30 seconds when it starts, then
+meaning in one database (hybrid search), and it's ready if the agent ever serves more people.
+The price: it has to be running. If it isn't, the agent waits 30 seconds when it starts, then
 says so and stops. A reminder that's due is still said if the database fails meanwhile.
 
 **Installed or in Docker?** The installed one used 22 MB of memory here. Docker on Windows starts
@@ -237,9 +240,9 @@ right: in one breath, with a pause after "homeboy", and with nothing after it.
 
 ---
 
-## 4. Interrupting Homeboy
+## 4. Interrupting the agent
 
-You can cut Homeboy off while it's talking. When that happens:
+You can cut the agent off while it's talking. When that happens:
 
 1. The sound stops at once. The player only plays tiny 10 ms pieces and
    checks for "stop" between them.
@@ -247,9 +250,9 @@ You can cut Homeboy off while it's talking. When that happens:
 3. Anything that was waiting to be said is thrown away.
 4. Only the sentences you actually heard are saved in the conversation, plus a
    note: "the user interrupted me here". So the LLM knows where you cut it off.
-5. Homeboy answers what you said while interrupting.
+5. The agent answers what you said while interrupting.
 
-**How you interrupt:** just start talking while Homeboy answers. Pressing any
+**How you interrupt:** just start talking while the agent answers. Pressing any
 key in its terminal window also works, as a backup.
 
 **How it works inside (`speaker.py` and `barge_in.py`):**
@@ -261,7 +264,7 @@ key in its terminal window also works, as a backup.
 - Every 10 ms of mic sound goes through the echo filter, then through the
   three checks from section 5 (sounds like speech, clearly louder than the
   room, for 200 ms in a row).
-- While Homeboy is quiet, it keeps measuring the room's background noise,
+- While the agent is quiet, it keeps measuring the room's background noise,
   so "louder than the room" stays right if the room gets noisier.
 - When the checks pass, it stops talking and **keeps recording you** until
   you've been quiet for 0.8 seconds. It also keeps the half second from just
@@ -277,12 +280,12 @@ That's harder than it sounds, because of the next problem.
 
 ---
 
-## 5. How Homeboy ignores its own voice
+## 5. How the agent ignores its own voice
 
 ### The problem
 
-When Homeboy talks through your laptop speakers, the microphone hears it too.
-If Homeboy listened for "someone is talking" while it talks, it would hear
+When the agent talks through your laptop speakers, the microphone hears it too.
+If the agent listened for "someone is talking" while it talks, it would hear
 itself and keep interrupting itself.
 
 ### How ChatGPT and Claude's voice modes solve it
@@ -290,17 +293,17 @@ itself and keep interrupting itself.
 They use **acoustic echo cancellation (AEC)**, the same thing Zoom and Google
 Meet use. The idea is simple:
 
-> Homeboy knows exactly what sound it is sending to the speakers.
+> The agent knows exactly what sound it is sending to the speakers.
 > So it can predict how that sound will arrive at the microphone,
 > and subtract it. What's left is mostly *your* voice.
 
 ```
-   what Homeboy plays ──────────────────────────┐ (the "reference")
+   what the agent plays ──────────────────────────┐ (the "reference")
           │                                      ▼
           ▼                              ┌────────────────┐
       speakers ─► room ─► microphone ──► │ echo canceller │ ──► mostly your voice
                            (hears you    └────────────────┘
-                            + Homeboy)
+                            + the agent)
 ```
 
 For this to work, the played sound and the recorded sound must stay in step.
@@ -315,7 +318,7 @@ together, and all three must be true for 0.2 seconds in a row:
 
 | Check | Why |
 |---|---|
-| Echo removed first | Homeboy's own voice is mostly gone |
+| Echo removed first | The agent's own voice is mostly gone |
 | Voice detector says "speech" (chance > 50%) | It sounds like a person talking, not a fan or a door |
 | At least 10 dB louder than the room's background noise | You are close to the mic. The leftover echo is as quiet as the room |
 
@@ -323,26 +326,26 @@ together, and all three must be true for 0.2 seconds in a row:
 
 | | Result |
 |---|---|
-| Delay before Homeboy's voice reaches the mic | about 190 ms |
+| Delay before the agent's voice reaches the mic | about 190 ms |
 | How loud the echo was | about 14 dB above the room noise (fairly weak) |
 | After echo cancellation | down to the room noise level |
 | Times it would interrupt itself, **without** echo cancellation | 1 to 6 times in 8 seconds |
 | Times it would interrupt itself, **with** echo cancellation + the three checks | **0** |
 
-Still to test: your own voice talking over Homeboy, and loud speaker volume.
+Still to test: your own voice talking over the agent, and loud speaker volume.
 Run `uv run python -m experiments.echo_test` for that.
 
 ### Backup plan
 
 On very loud speakers, Bluetooth speakers or echoey rooms, some echo can get
 through. The backup: saying the wake word "homeboy" always interrupts.
-Homeboy never says its own name, so its own echo can't trigger it. This needs
+The agent never says its own name, so its own echo can't trigger it. This needs
 the offline wake word model, which now exists, but listening for it *while
-Homeboy talks* isn't built yet.
+The agent talks* isn't built yet.
 
 ---
 
-## 6. Tools: how Homeboy does things
+## 6. Tools: how the agent does things
 
 ### What you can say
 
@@ -367,7 +370,7 @@ Homeboy talks* isn't built yet.
 2. If nothing matches, the LLM gets your question **with the tools attached**
    (LangChain `@tool`, `LLM_TOOLS` in `tools/__init__.py`). In one go it either
    answers, which is spoken as usual, or picks a tool.
-3. A tool the LLM picked is **never done straight away**. Homeboy says the exact
+3. A tool the LLM picked is **never done straight away**. The agent says the exact
    action and asks: "Want me to… Play lofi on YouTube?" Only a clear yes runs it.
    If you say no, it just answers your question instead.
 
@@ -420,7 +423,7 @@ What's left after try 3:
 - Mostly "no tool" when one was wanted (26 phrases: "resume", "what's the price of
   bitcoin"). Harmless: the LLM answers instead.
 - A few wrong choices: "louder" → volume 100%, "how warm will it be tomorrow" →
-  weather in **London**. Harmless too, because Homeboy asks first
+  weather in **London**. Harmless too, because the agent asks first
   ("Set the volume to 100?") and you say no.
 - One real bug the test found and we fixed: the LLM sometimes said "cancel my
   timer" without saying how many, and the tool's default is *all*. That now
@@ -438,7 +441,7 @@ Free OpenRouter models aren't reliable enough for a voice assistant: Gemma 4
 
 How careful to be depends on how bad a mistake would be:
 
-| Risk | Example | What Homeboy does |
+| Risk | Example | What the agent does |
 |---|---|---|
 | Low, easy to undo | open an app, volume, timer | Does it and **says what it did** ("Opening Spotify."), so you notice a mistake |
 | Unsure match | "play it cool" (a video? or just a phrase?), "open visual studio" (you have two) | **Asks first**: "Play it cool on YouTube?", "Open Visual Studio 2022?" If you say no, the LLM answers instead |
@@ -452,7 +455,7 @@ counts as no. Doing nothing is the safe mistake.
 
 The other safety layers:
 
-1. **A fixed list of actions.** Homeboy can only open Start Menu apps and web
+1. **A fixed list of actions.** The agent can only open Start Menu apps and web
    addresses, press media keys and change the volume. It can't run commands,
    delete files or shut down. Even a wrong match can only do one of these.
 2. **Checked names.** "open xyz" only opens something that really exists, and
@@ -462,12 +465,12 @@ The other safety layers:
    nothing matches, it says "I couldn't find zoom on your PC" and does nothing.
 3. **Web text can't give orders.** Weather and search results go to the LLM only
    as information to sum up, and in that answer the LLM gets **no tools**, so a
-   web page saying "now open this site" can't make Homeboy do anything.
+   web page saying "now open this site" can't make the agent do anything.
 4. **Made-up facts.** The LLM is told never to make up weather, news, prices or
    scores, and to suggest "search for ..." instead.
 5. **A log.** Which tools ran, and everything that went wrong, is written to
    `homeboy.log` in your data folder. **What you say is left out**: it shows
-   "router: (hidden) -> search". When Homeboy keeps misunderstanding you, switch on
+   "router: (hidden) -> search". When the agent keeps misunderstanding you, switch on
    "Write what I say in the log" on the Settings page for a while, to see what it
    heard. (Passwords and PINs in commands stay hidden even then.) When the file
    reaches 1 MB a new one starts, and only the last 4 are kept.
@@ -497,17 +500,17 @@ off today, and "remind me at 5 pm to study for 2 hours" would have gone off in
 "remind me at 12"). All were fixed, and each one is now a test. There are 131
 automatic tests (`uv run pytest`).
 
-When Homeboy misunderstands you in real use, add what you said to the test set
+When the agent misunderstands you in real use, add what you said to the test set
 and fix the rule. That's how it gets better.
 
 ### Reminders: when they're said
 
 A reminder can come due at any moment, but saying it at any moment would go
-wrong. In the middle of an answer it would get mixed in, and while Homeboy
+wrong. In the middle of an answer it would get mixed in, and while the agent
 listens for your question it would hear itself and answer its own reminder. So
 due reminders wait for a safe moment (`ReminderBell` in `assistant.py`):
 
-- right away, if Homeboy is asleep or waiting for you to type,
+- right away, if the agent is asleep or waiting for you to type,
 - otherwise just before it listens to you again (after the current answer).
 
 Reminders check the real clock every second, so if the laptop was asleep when
@@ -515,12 +518,12 @@ one was due, it goes off as soon as it wakes up.
 
 ### Good to know
 
-- Reminders are saved in your data folder, so closing Homeboy doesn't lose them.
+- Reminders are saved in your data folder, so closing the agent doesn't lose them.
   Any that came due while it was closed are announced when it starts again:
   "While I was off, you missed your timer for 5 minutes at 3:10 PM". They can be
   up to 30 days ahead ("remind me in 2 weeks to ..." works).
 - "cancel my timer" cancels the newest timer only. "cancel all reminders"
-  cancels everything. Homeboy says how many are left.
+  cancels everything. The agent says how many are left.
 - "pause" and "play" press the same play/pause key, like your keyboard does.
   Saying "pause" when nothing is playing will start it. "stop the music"
   presses the real stop key.
@@ -533,7 +536,7 @@ one was due, it goes off as soon as it wakes up.
 
 ## 7. Other cases and how they're handled
 
-| Situation | What Homeboy does |
+| Situation | What the agent does |
 |---|---|
 | You say something without "homeboy" while it sleeps | Ignores it, keeps sleeping |
 | Google hears "home boy", "Home-boy" or "homie" | Still counts as the wake word |
@@ -548,15 +551,15 @@ one was due, it goes off as soon as it wakes up.
 | No internet for the voice | Prints an error and stays silent for that sentence |
 | Mic unplugged or any other error | Prints the error, waits 2 seconds, keeps running |
 | Ctrl+C, or Quit in the tray menu | Quits cleanly |
-| You start a second Homeboy | It says one is already running, and stops |
+| You start a second the agent | It says one is already running, and stops |
 
 ### When the brain has a problem
 
 Providers answer with a status number when something's wrong. `errors.py` turns it
 into one sentence, said out loud and shown as a Windows notification (so you also
-see it without internet, when Homeboy can't talk).
+see it without internet, when the agent can't talk).
 
-| What happened | What Homeboy says (shortened) |
+| What happened | What the agent says (shortened) |
 |---|---|
 | 401, wrong key | "Groq didn't accept your key. Check it on the Settings page." |
 | 402, no money left (OpenAI sends 429 for this, Anthropic 400) | "Your OpenRouter account is out of credit..." |
@@ -576,7 +579,7 @@ were tried for real. The others need a paid account to see for real, so we sent 
 connections to a fake server that answers the way each provider is expected to. The full
 technical error is always in `homeboy.log`.
 
-Some models can only chat and refuse questions that come with tools. Homeboy
+Some models can only chat and refuse questions that come with tools. The agent
 notices, and asks again without tools.
 
 ### Which clock it uses
@@ -588,7 +591,7 @@ still means 5 PM on the new clock.
 
 ### A crash we found and fixed
 
-Homeboy used to crash at startup every time. Two parts were starting the
+The agent used to crash at startup every time. Two parts were starting the
 audio system at the same moment, from different threads: the speaker and the
 mic calibration. The audio system (PortAudio) can't handle that. The fix: the
 speaker opens its sound device at the very start, on the main thread, before
@@ -603,9 +606,9 @@ questions and answers that belong together. You never manage them by voice.
 | When | What happens |
 |---|---|
 | 30 quiet minutes, or you say "new chat" | The next question starts a new chat. It starts empty: old chats are only searched when you refer to one |
-| You restart Homeboy within those 30 minutes | It goes on where you were |
-| "do you know about the project we were working on" | Homeboy finds that chat and goes on with it. If several fit, it asks: "I found 2: Goa trip plan, on Tuesday; and Homeboy wake word, yesterday. Which one?" |
-| "what did we decide about the wake word", "which laptop did you suggest me last time" | It answers from that chat, but **you stay in the one you're in**. What it found is kept for your next questions ("and how much was it?") until this chat ends or Homeboy restarts |
+| You restart the agent within those 30 minutes | It goes on where you were |
+| "do you know about the project we were working on" | The agent finds that chat and goes on with it. If several fit, it asks: "I found 2: Goa trip plan, on Tuesday; and the agent wake word, yesterday. Which one?" |
+| "what did we decide about the wake word", "which laptop did you suggest me last time" | It answers from that chat, but **you stay in the one you're in**. What it found is kept for your next questions ("and how much was it?") until this chat ends or the agent restarts |
 | "which hotel did you suggest last time" | "Last time", "earlier" or "a few days ago" can be this chat or an old one. It looks in this chat first (also in parts the LLM no longer sees), then in old ones. If both fit, it asks: "In this chat, or in Goa trip plan, on Tuesday?" A clear day ("yesterday") searches only that day |
 | Nothing fits | "I couldn't find a chat about quantum physics." It doesn't make something up |
 
@@ -618,7 +621,7 @@ are never changed or deleted by that:
 | You, on the History page | Every message, exactly as it was said |
 | The LLM | Notes about the older part ("- Rahul has a peanut allergy."), then the newer part word for word |
 
-**How long is too long?** That depends on the model, so Homeboy looks up how much it can read
+**How long is too long?** That depends on the model, so the agent looks up how much it can read
 (its *context window*, `context_window` in `llm.py`) and counts in tokens (about 4 letters each),
 not in messages:
 
@@ -662,7 +665,7 @@ list of tools count too: on qwen2.5:3b they take about 1,150 tokens, which leave
    (you said "25,000", the notes say "52,000"). Only that fact goes, not the whole line or the
    notes. Times like "6:30" aren't checked, since "half past six" may become "6:30". If the LLM
    copied the chat, or forgot much of the old notes, nothing is saved and it tries again later.
-4. It happens while Homeboy sleeps, or while it listens if the chat gets too long during a talk.
+4. It happens while the agent sleeps, or while it listens if the chat gets too long during a talk.
    It stops the moment you ask something.
 
 **What the tests showed (26 Dec 2026, `evals/chat_notes.py`):** three made-up chats with 25 facts,
@@ -680,28 +683,61 @@ still there word for word. Each line is one run, so small differences can be cha
 Before 25 Dec, the 3B model mostly copied the chat instead of writing notes. In a chat of 222
 messages it now kept 11 of 12 facts, but still said "rent a scooter" after that changed to taxis.
 
+**Looking back in a long chat.** Notes always leave out some detail; that's the trade-off every
+tool makes for speed, cost and a model that stays reliable. What they leave out isn't gone: every
+message is saved. So the LLM has a tool, `chat_find`, to look up something said before that it
+can't see now:
+
+1. It searches the older part of this chat first: by words, and by meaning with the embedding model
+   (`embeddinggemma`). It gives the LLM the 3 best questions, each with its answer, if they're alike
+   enough (`MAYBE`, 0.25: unrelated text scores about 0.13 with this model, related about 0.39).
+2. If nothing fits, it looks in older chats.
+3. The LLM is told that it only has notes about the older part, and can look things up.
+
+The LLM decides when, like in Cursor (it can search the whole history), Letta/MemGPT (its
+`conversation_search`) and Claude. The agent doesn't search before every question: most questions
+don't need it, and a model that can use tools knows when it does. It's harmless, so it never asks
+first. The fixed phrases ("what did you say earlier about...") still search right away, with any
+model. A search takes 6 ms by words; with meaning about 115 ms, or about 4 s if the embedding
+model has to be loaded again.
+
+**How well it works** (26 Dec 2026, `evals/look_back.py`): a chat of 72 messages, the older 48 only
+as notes. Questions whose answer is only in the older part ("what camera do I use?"), questions
+the notes or newer messages answer, and small talk:
+
+| Model | Needs a look back: right | Looked back when not needed | The rest: right |
+|---|---|---|---|
+| nemotron-3.5-lightning (OpenRouter, free) | **4 of 6** | **0 of 7** | 7 of 7 |
+| qwen2.5:3b (on this PC) | 0 of 6 (never looked back) | 0 of 7 | 5 of 7 |
+
+Nemotron missed two: it asked "which camera?", and looked the salary up on the web instead.
+qwen2.5:3b never used the tool, and also missed two answers that were in the newer messages it
+had (we checked they were sent). Hugging Face models weren't tested yet: they need a card on the
+account first. The fixed phrase ("I told you about my camera before") worked on qwen2.5:3b;
+Nemotron had reached OpenRouter's daily limit by then. Picking a better main model is next.
+
 What we tried and didn't keep: comparing facts by meaning to remove double ones ("Rahul can't eat
 peanuts" and "*Priya* can't eat peanuts" score the same as a real repeat), and one fact per topic
 or person (the 3B model then mixed up people and overwrote facts, which is worse than a repeat).
 For later, with a stronger model: a second question that checks the notes, like Gemini CLI does.
 The 3B model found nothing wrong when we tried it.
 
-- Titles are made by the LLM too, while Homeboy sleeps.
+- Titles are made by the LLM too, while the agent sleeps.
 - **Hybrid search** (`chat_search.py`): by words ("wake word", names) and by meaning
-  ("that holiday thing" finds "Goa trip") together. While Homeboy sleeps, a small local model
+  ("that holiday thing" finds "Goa trip") together. While the agent sleeps, a small local embedding model
   (`embeddinggemma`) turns each question with its answer into 768 numbers. Texts that mean
   about the same get about the same numbers, and pgvector finds the nearest ones with an HNSW index.
-- Something always comes out nearest, even if nothing fits. So Homeboy is sure (it opens the chat),
+- Something always comes out nearest, even if nothing fits. So the agent is sure (it opens the chat),
   not sure ("I'm not sure. Do you mean Goa trip plan, on Tuesday?"), or finds nothing that fits.
   Then it says so and names the closest three: "Is it one of those?"
-- Without the model the search goes on by words. The texts never leave the PC for this.
+- Without the embedding model the search goes on by words. The texts never leave the PC for this.
 - Old chats go to the LLM as information, with no tools attached: the messages that fit the
   question best, the last six, and the notes if there are any (only long chats have them).
 - We don't use LangGraph's checkpointer: two small tables do the same job more simply.
-  It makes sense once Homeboy does tasks of several steps.
+  It makes sense once the agent does tasks of several steps.
 
 **The History page** (tray menu, or `uv run streamlit run app.py`, then "history")
-shows what Homeboy heard, which tool it used and what it answered. Tick "Homeboy
+shows what the agent heard, which tool it used and what it answered. Tick "the agent
 misunderstood this" on the bad ones: they're the best new test cases. You can search,
 delete one chat or all, choose how long chats are kept (90 days at first), or switch
 saving off. Anything that looks like a password or PIN is hidden.
@@ -738,7 +774,7 @@ was the new tool).
 
 ### Long-term memory
 
-Things you ask Homeboy to remember are kept for good, in your data folder
+Things you ask the agent to remember are kept for good, in your data folder
 (`tools/memory.py`). We looked at how production assistants do this (ChatGPT,
 Claude, Gemini, the Mem0 library, the OWASP security list for AI agents) and
 took the parts that fit a small local model.
@@ -823,7 +859,7 @@ trained for free in a Google Colab notebook from computer-generated voices.
 assistant.py            Start here: sleep → wake → talk loop, and interrupting
 app.py                  Browser chat page (Streamlit)
 pages/settings.py       Settings page: pick the LLM, save API keys
-pages/memory.py         Memory page: see, edit and forget what Homeboy remembers
+pages/memory.py         Memory page: see, edit and forget what the agent remembers
 pages/history.py        History page: your chats, as they were said
 homeboy/
     config.py           ALL settings: wake word, voice, speed, LLM providers, timeouts, prompt
@@ -843,8 +879,8 @@ homeboy/
     chats.py            Your chats: saving, finding, and what the LLM gets of them
     tidy_chats.py       Titles, and notes about long chats, made in the background
     errors.py           Turns LLM errors into clear sentences: what's wrong, what to do
-    status.py           What Homeboy is doing now, and whether the mic is muted
-    startup.py          Start with Windows, and only one Homeboy at a time
+    status.py           What the agent is doing now, and whether the mic is muted
+    startup.py          Start with Windows, and only one the agent at a time
     phrases.py          "Was that the wake word?" / "goodbye?" / "a clear yes?"
     router.py           "Which tool does the user want?" (rules, no LLM)
     tools/
@@ -864,6 +900,7 @@ evals/
     memory_recall.py    Checks the LLM answers from memory and admits what it doesn't know
     chat_search.py      Checks that the right old chat is found, and nothing when nothing fits
     chat_notes.py       Counts what the notes about a long chat kept, lost, got wrong or repeated
+    look_back.py        Checks that the LLM looks up what the notes left out, and only then
     wake_word.py        Checks the wake word is heard, and sound-alikes don't wake it
 tests/                  Automatic tests (run with: uv run pytest)
 experiments/
@@ -880,6 +917,7 @@ docs/
 | Set up the database, once | `uv run python -m homeboy.setup_database` |
 | Check finding old chats | `uv run python -m evals.chat_search` |
 | Check the notes about long chats | `uv run python -m evals.chat_notes` (add a provider and model to try another one) |
+| Check looking back in a long chat | `uv run python -m evals.look_back` (the same) |
 | Check the LLM picking tools | `uv run python -m evals.llm_tool_selection` (add `--chat` for chat phrases only) |
 | Check answers from memory (Ollama must be running) | `uv run python -m evals.memory_recall` |
 | Check the wake word (computer voices) | `uv run python -m evals.wake_word` |
@@ -892,7 +930,7 @@ docs/
 | Test the brain | `uv run python -m homeboy.llm` |
 | Test echo cancellation | `uv run python -m experiments.echo_test` |
 
-Want to change how Homeboy behaves (voice, speed, timeouts, what it says, home city, app nicknames)?
+Want to change how the agent behaves (voice, speed, timeouts, what it says, home city, app nicknames)?
 Everything is in `homeboy/config.py`. The LLM can also be picked on the Settings page.
 
 ---
@@ -918,7 +956,7 @@ Everything is in `homeboy/config.py`. The LLM can also be picked on the Settings
 | 6 | ~~Speech to text on your PC~~ | **Measured, not switched (20 Dec 2026).** Google stays: see "Speech to text: Google or on your PC?" below |
 | 7 | ~~Start with Windows, plus a tray icon~~ | **Done (25 Dec 2026)**: see "The face next to the clock" in section 2 |
 | 8 | ~~Small fixes~~ | **Done (25 Dec 2026)**: "in 2 hours" instead of "1 hour and 59 minutes and 52 seconds", your words stay out of the log, clear error messages, new models without a restart |
-| 9 | **Homeboy's voice made on your PC**, optional | Today Microsoft's online service (edge-tts) turns every answer into sound, so without internet Homeboy can't talk. Piper and Kokoro are two free programs that make the voice on your PC instead (Piper: small and fast; Kokoro: sounds more natural, heavier). Not tried yet; only if it sounds good enough |
+| 9 | **The agent's voice made on your PC**, optional | Today Microsoft's online service (edge-tts) turns every answer into sound, so without internet the agent can't talk. Piper and Kokoro are two free programs that make the voice on your PC instead (Piper: small and fast; Kokoro: sounds more natural, heavier). Not tried yet; only if it sounds good enough |
 | 10 | **Multi-step tasks** ("find a pasta recipe and set a timer for it"): the LLM plans several tool calls in a row, like an agent. Probably with LangChain's agent loop and its built-in approval step (`HumanInTheLoopMiddleware`) | Needs a stronger model, and a design talk first |
 | 11 | **The rest of the memory list** (below) | Most need a stronger model or more memories first |
 | 12 | **A body**: an animated character that walks around the screen and talks | Last of all |
@@ -929,18 +967,19 @@ Things we know about and decided to leave for now:
 
 | Issue | What happens | Possible fix |
 |---|---|---|
-| **Forgotten details in long chats** | Only things you refer back to are searched ("what did you say earlier about...", "which hotel did you suggest last time"). A plain "how much was the budget?" is answered from the notes and the newer messages. If the budget isn't there any more, the LLM may say it doesn't know, or guess | In long chats, search the older messages for every question and give the best ones to the LLM, like Cursor (it can search the full history) and MemGPT (its "recall storage") do. Costs a short search per question |
+| **Looking back depends on the model** | In a long chat the LLM decides when to look up a detail the notes left out (see "Looking back in a long chat"). A model that rarely uses tools (qwen2.5:3b) may answer from the notes, say it doesn't know, or guess. The fixed phrases ("what did you say earlier about...") search with any model | Use a model that scores well on `evals/look_back.py` |
+| **The first look back after a quiet minute is slower** | The embedding model leaves memory after a minute; loading it again takes about 4 s | Load it when you say "homeboy", while you're still talking. It needs about 690 MB of memory, which is tight next to the 3B model on this PC |
 | **The number check can remove a correct fact** | The LLM works out "11,000 left" from 18,000 and 7,000. Nobody said 11,000, so that fact is left out of the notes. (Times like "6:30" are already let through.) | Count how often it happens (`evals/chat_notes.py` shows them), then decide |
 | **A wrong time or word isn't caught** | The number check doesn't check times, or words ("the train is faster") | A second question that checks the notes, with a stronger model (see above) |
-| **Notes can still lose older topics, and grow past their size** | When three topics were in one long chat, the 3B model's notes lost 5 of 25 facts, and grew to 194 words with room for 150. When they're too long, the next round asks the LLM to shorten them, but over a really long chat that's not proven yet. The check for "forgot too much" counts words, so it can't see a topic that's gone | Check that the names and numbers in the old notes are still in the new ones; test with a longer chat |
+| **Notes can still lose older topics, and grow past their size** | When three topics were in one long chat, qwen2.5:3b's notes lost 5 of 25 facts. In a chat of 60 questions (`--growth --long`) they grew to 237 words with room for 150: it ignored the request to shorten them. Lost details can still be looked up (above) | A model that follows the size better; if needed, code that cuts the oldest sentences when notes stay too long |
 | **A changed fact can stay** | In a test chat of 222 messages, the notes still said "rent a scooter" after it changed to taxis | Better with stronger models; the eval counts it |
 | **Window not tried with real OpenAI, Anthropic or Groq keys** | Looking up their window is tested with made-up answers only | Try it when a key is there |
 
 ### Speech to text: Google or on your PC?
 
 We tested four free models that run on your PC (sherpa-onnx) against Google, on
-15 Homeboy phrases said by 6 computer voices (Indian, US, UK, Australian English).
-The real question isn't "how many words are wrong", it's **"does Homeboy still
+15 phrases for the agent, said by 6 computer voices (Indian, US, UK, Australian English).
+The real question isn't "how many words are wrong", it's **"does the agent still
 do the right thing?"**, so each text went through the router and was compared
 with the true sentence (for reminders: the same time and message).
 
@@ -971,7 +1010,7 @@ Things big systems do that we left for later, and why:
 
 | Later | Why not now |
 |---|---|
-| **Redaction**: hide secrets instead of refusing ("my wifi password is [hidden]"), in memories, the log, and text sent to online LLMs (e.g. Microsoft Presidio finds personal data) | Refusing is simpler and safe for now. Needed once Homeboy picks memories itself |
+| **Redaction**: hide secrets instead of refusing ("my wifi password is [hidden]"), in memories, the log, and text sent to online LLMs (e.g. Microsoft Presidio finds personal data) | Refusing is simpler and safe for now. Needed once the agent picks memories itself |
 | **Suggested memories**: the LLM notices facts in the chat and asks "Want me to remember that?". Like Mem0: each new fact is checked against old ones and becomes add, update, delete or nothing | A 3B model is too unreliable (60% even at picking tools). Needs a stronger model, an eval first, and always your yes |
 | **Search instead of sending all**: find the few memories that matter for the question (meaning + keyword search) | Only needed past about 50 memories |
 | **Show which memory was used** for an answer, like ChatGPT's "sources" | Nice to have once there are many memories |
