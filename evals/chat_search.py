@@ -1,6 +1,6 @@
 """Does Homeboy find the right old chat? Run with:
 
-    uv run python -m evals.chat_search          (needs Ollama with nomic-embed-text)
+    uv run python -m evals.chat_search          (needs Ollama with embeddinggemma)
 
 30 made-up chats, some alike on purpose (two Goa trips, two interviews), and 60 questions,
 the way Homeboy gets them after the router took out the filler words. A question can have
@@ -71,6 +71,15 @@ FRESH = [
     ("starting a youtube channel", []), ("buying a new phone", []),
 ]
 
+# One or two vague words. Written after "holiday" failed in a real try, before fixing it.
+VAGUE = [
+    ("trip", ["goa", "goa2"]), ("travel", ["goa", "goa2"]), ("hiring", ["tcs", "infosys"]), ("money", ["stocks", "tax"]),
+    ("recipe", ["rice", "coffee"]), ("pet", ["cat"]), ("studies", ["exam"]), ("house hunting", ["rent"]),
+    ("garden", ["plants"]), ("vehicle", ["car", "bike"]), ("art", ["drawing"]), ("fitness", ["gym"]),
+    ("family celebration", ["gift", "wedding"]), ("cinema", ["movie"]), ("tiredness", ["sleep"]),
+    ("politics", []), ("dentist", []), ("aliens", []), ("knitting", []), ("airport visa", []),
+]
+
 
 def main() -> None:
     names = {}
@@ -81,9 +90,10 @@ def main() -> None:
         names[chats.current.number] = name
     chat_search.learn_new_messages()
 
-    for heading, questions in (("Used to set the limits", TUNED), ("Fresh (the honest score)", FRESH)):
+    for heading, questions in (("Used to set the limits", TUNED), ("Fresh (the honest score)", FRESH),
+                               ("Vague words (not tuned either)", VAGUE)):
         print(f"== {heading}")
-        right = asked = needless = missed = wrong = 0
+        right = asked = close = needless = missed = wrong = 0
         for about, want in questions:
             found = chats.find(about)
             got = [names[chat["number"]] for chat in found]
@@ -101,12 +111,16 @@ def main() -> None:
             elif offered:
                 asked += 1
                 problem = "asks to be sure"
+            elif set(want) & {names[chat["number"]] for chat in chats.closest(about)}:
+                close += 1
+                problem = "names it as one of the closest"
             else:
                 missed += 1
                 problem = "missed it"
-            print(f"{problem:24} {about!r}: {got[:3]}, should be {want}")
-        print(f"{right}/{len(questions)} right away. Asked, with the right one in it: {asked}. Asked, but it isn't "
-              f"there: {needless}. Missed: {missed}. Opened the wrong chat: {wrong}\n")
+            print(f"{problem:30} {about!r}: {got[:3]}, should be {want}")
+        print(f"{right}/{len(questions)} right away. Asked, with the right one in it: {asked}. Not found, but "
+              f"named as one of the closest three: {close}. Asked, but it isn't there: "
+              f"{needless}. Missed: {missed}. Opened the wrong chat: {wrong}\n")
 
 
 if __name__ == "__main__":

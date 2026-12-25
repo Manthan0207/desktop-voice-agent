@@ -43,7 +43,8 @@ def find_chat(about: str = "", when: str = "", tell: bool = True, answer: str | 
         first_day, last_day = datetime.now() - timedelta(days=most), datetime.now() - timedelta(days=least)
     found = chats.find(about, first_day, last_day)
 
-    if not found:
+    close = chats.closest(about) if about and not when and not found else []
+    if not found and not close:
         off = "" if chats.is_on() else " Saving chats is switched off."
         what = f" about {about}" if about else ""
         return Result(say=f"I couldn't find a chat{what}{' from ' + when if when else ''}.{off}")
@@ -51,18 +52,25 @@ def find_chat(about: str = "", when: str = "", tell: bool = True, answer: str | 
     if len(found) == 1 and found[0]["sure"]:
         return _open(found[0], about, tell)
 
-    options = found[:3]
+    options = found[:3] or close
     if answer is not None:
         chosen = _which_one(answer, options)
         return _open(chosen, about, tell) if chosen else Result(say="Okay, never mind.")
 
-    if len(options) == 1:  # it might be this one, but we're not sure
-        return Result(say=f"I'm not sure. Do you mean {options[0]['title']}, {_day(options[0]['last_used'])}?",
-                      needs_answer=True)
     names = [f"{chat['title']}, {_day(chat['last_used'])}" for chat in options]
+    if close:  # nothing really fits. Better to name the nearest ones than to give up
+        return Result(say=f"I couldn't find one about {about}. The closest: {_listed(names)}. Is it one of those?",
+                      needs_answer=True)
+    if len(options) == 1:  # it might be this one, but we're not sure
+        return Result(say=f"I'm not sure. Do you mean {names[0]}?",
+                      needs_answer=True)
     more = f"I found {len(found)}. The latest are: " if len(found) > 3 else f"I found {len(found)}: "
-    return Result(say=more + "; ".join(names[:-1]) + "; and " + names[-1] + ". Which one?",
-                  needs_answer=True)
+    return Result(say=f"{more}{_listed(names)}. Which one?", needs_answer=True)
+
+
+def _listed(names: list[str]) -> str:
+    """ "A; B; and C" """
+    return "; ".join(names[:-1]) + "; and " + names[-1] if len(names) > 1 else names[0]
 
 
 def _open(chat: dict, about: str, tell: bool) -> Result:

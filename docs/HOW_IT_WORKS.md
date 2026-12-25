@@ -170,7 +170,7 @@ the code never touches your data, and your keys can't end up in git. (`HOMEBOY_D
    `uv run --with zstandard python scripts/install_pgvector.py`
 2. Make Homeboy's database. In a normal terminal: `uv run python -m homeboy.setup_database`
    (it asks for the password of the `postgres` user, and doesn't save it)
-3. For the search by meaning: `ollama pull nomic-embed-text`
+3. For the search by meaning: `ollama pull embeddinggemma`
 
 Homeboy gets its own database user with a random password. That user can't touch your other
 databases. In **pgAdmin** you'll find everything under Databases → homeboy → Schemas → public → Tables.
@@ -620,10 +620,11 @@ who used it lost the chats in their UI. Two separate records is the fix recommen
   History page shows it, so you can check it.
 - **Hybrid search** (`chat_search.py`): by words ("wake word", names) and by meaning
   ("that holiday thing" finds "Goa trip") together. While Homeboy sleeps, a small local model
-  (`nomic-embed-text`) turns each question with its answer into 768 numbers. Texts that mean
+  (`embeddinggemma`) turns each question with its answer into 768 numbers. Texts that mean
   about the same get about the same numbers, and pgvector finds the nearest ones with an HNSW index.
-- Something always comes out nearest, even if nothing fits. So there are three outcomes:
-  sure (open it), not sure ("I'm not sure. Do you mean Goa trip plan, on Tuesday?"), and not found.
+- Something always comes out nearest, even if nothing fits. So Homeboy is sure (it opens the chat),
+  not sure ("I'm not sure. Do you mean Goa trip plan, on Tuesday?"), or finds nothing that fits.
+  Then it says so and names the closest three: "Is it one of those?"
 - Without the model the search goes on by words. The texts never leave the PC for this.
 - Old chats go to the LLM as information, with no tools attached.
 - We don't use LangGraph's checkpointer: two small tables do the same job more simply.
@@ -639,13 +640,18 @@ saving off. Anything that looks like a password or PIN is hidden.
 page (`app.py`), or the other way round: each one reads what the other added, and goes on
 with whichever chat you used last. The chat page only talks: it can't set timers or open apps.
 
-**How good is the search?** `evals/chat_search.py`: 30 chats, some alike on purpose, and 30
-questions that weren't used to set the limits (7 of them about something that isn't there):
+**How good is the search?** `evals/chat_search.py`: 30 chats, some alike on purpose. None of
+these questions were used to set the limits. "Vague" means one or two words, like "pet" or
+"money"; they were added after "that holiday thing" failed in a real try.
 
-| | Right away | Asked, right one in it | Asked for nothing | Missed | Wrong chat opened |
-|---|---|---|---|---|---|
-| By words only | 22 | 1 | 2 | 4 | 1 |
-| **Words and meaning** | **26** | 1 | 2 | **0** | 1 |
+| | 30 normal questions: right away | 20 vague ones: right away | Asked for nothing (both) | Wrong chat opened (both) |
+|---|---|---|---|---|
+| Words only | 22 | not measured | | |
+| Words + `nomic-embed-text` | 26 | 9 | 7 | 3 |
+| **Words + `embeddinggemma`** (what we use) | **30** | 11, and the right one offered in 6 more | **0** | 2 |
+
+Letting the 3B LLM suggest related words first ("holiday" → "vacation, travel, cruise") and
+searching again brought nothing with the better model, and took 2 to 3 seconds. So we left it out.
 
 **What the other tests showed (25 Dec 2026, qwen2.5:3b):** 15/15 phrases written before the
 rules went the right way. In one long test chat, the summary kept 9 of 9 facts (names,

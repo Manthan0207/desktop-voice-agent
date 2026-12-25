@@ -31,7 +31,7 @@ Set it up once ([details](docs/HOW_IT_WORKS.md#where-your-data-lives)):
 ```
 uv run --with zstandard python scripts/install_pgvector.py    # in a terminal run as administrator
 uv run python -m homeboy.setup_database
-ollama pull nomic-embed-text                                  # to find old chats by meaning
+ollama pull embeddinggemma                                    # to find old chats by meaning
 ```
 
 To use a different model, open the **Settings** page (from the tray menu, or

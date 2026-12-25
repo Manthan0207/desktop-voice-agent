@@ -143,8 +143,14 @@ def test_when_it_was():
 
 
 def test_nothing_found_is_said_honestly():
-    goa_and_wake_word()
     assert old_chats.find_chat("quantum physics").say == "I couldn't find a chat about quantum physics."
+    goa, wake = goa_and_wake_word()
+    asked = old_chats.find_chat("quantum physics")  # it doesn't pretend, but names the nearest ones
+    assert asked.needs_answer
+    assert asked.say.startswith("I couldn't find one about quantum physics. The closest: Homeboy wake word, yesterday;")
+    assert old_chats.find_chat("quantum physics", answer="no").say == "Okay, never mind."
+    assert old_chats.find_chat("quantum physics", answer="the goa one").facts
+    assert chats.current.number == goa
 
 
 def test_what_were_we_talking_about_means_this_chat():
@@ -327,3 +333,14 @@ def test_only_new_messages_are_learned(monkeypatch):
     chat_search.learn_new_messages()
     monkeypatch.setattr(chat_search, "_numbers_for", lambda texts: pytest.fail("already learned"))
     chat_search.learn_new_messages()
+
+
+def test_another_model_starts_again(monkeypatch):
+    goa_and_wake_word()
+    fake_meanings(monkeypatch)
+    chat_search.learn_new_messages()
+    monkeypatch.setattr(chat_search, "MODEL", "another-model")
+    learned = []
+    monkeypatch.setattr(chat_search, "_numbers_for", lambda texts: learned.extend(texts))
+    chat_search.learn_new_messages()
+    assert len(learned) == 3  # all three questions again

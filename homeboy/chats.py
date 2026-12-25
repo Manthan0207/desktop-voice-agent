@@ -148,6 +148,12 @@ def find(about: str, first_day: datetime | None = None, last_day: datetime | Non
     return [by_number[number] | {"sure": sure} for number in numbers]
 
 
+def closest(about: str) -> list[dict]:
+    """The three chats that come nearest, when find() found nothing that really fits."""
+    by_number = {chat["number"]: chat for chat in find("")}
+    return [by_number[number] for number in chat_search.closest(about, list(by_number))]
+
+
 def notes_about(number: int, about: str = "") -> str:
     """What the LLM needs to know about an old chat: its summary, the parts that fit
     the question best, and how it ended."""

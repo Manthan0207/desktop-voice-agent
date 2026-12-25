@@ -2,12 +2,13 @@
 
   By words:   "wake word" finds the chats that contain those words. Best for names.
   By meaning: "that holiday thing" finds the Goa trip, though it shares no word with it.
-              A small model (nomic-embed-text, in Ollama) turns text into 768 numbers.
+              A small model (embeddinggemma, in Ollama) turns text into 768 numbers.
               Texts that mean about the same get about the same numbers, and Postgres
               (with pgvector) finds the nearest ones quickly.
 
 A search by meaning always finds *something*, even when nothing fits. So there are three
-outcomes: sure (open it), unsure (ask), and not found. evals/chat_search.py checks them.
+outcomes: sure (open it), unsure (ask), and nothing fits (then closest() gives the nearest
+ones, to ask about). evals/chat_search.py checks them.
 
 The texts never leave this PC, also when you use an online LLM. Without the model
 (or without Ollama), the search goes on by words only.
@@ -22,16 +23,19 @@ from homeboy import storage
 
 log = logging.getLogger("homeboy")
 
-MODEL = "nomic-embed-text"  # get it with: ollama pull nomic-embed-text
+MODEL = "embeddinggemma"  # get it with: ollama pull embeddinggemma
+# How this model wants its texts. Another model needs other texts, and other limits below.
+QUESTION = "task: search result | query: {}"
+DOCUMENT = "title: {title} | text: {question} {answer}"
 
 # A chat's score is how alike the meaning is (chats that have nothing to do with the
-# question still get 0.45 to 0.55), plus this much if it contains all the words.
+# question mostly get less than 0.2), plus this much if it contains all the words.
 WORDS_COUNT = 0.15
-SURE = 0.58    # from here on, it's really about that
-MAYBE = 0.53   # below this, nothing was found. In between: ask
+SURE = 0.30    # from here on, it's really about that
+MAYBE = 0.25   # below this, it doesn't fit. In between: ask
 AS_GOOD = 0.03  # chats this close to the best one fit just as well
 
-NOT_LEARNED_YET = 0.5  # a new chat, before Homeboy slept: its words have to do it
+NOT_LEARNED_YET = 0.2  # a new chat, before Homeboy slept: its words have to do it
 
 
 def best(about: str, among: list[int]) -> tuple[list[int], bool]:
@@ -40,21 +44,30 @@ def best(about: str, among: list[int]) -> tuple[list[int], bool]:
     One and sure: that's the one. Several, or not sure: ask. None: nothing fits.
     among: the numbers of the chats to look in.
     """
-    words = _with_words(about, among)
-    alike = _by_meaning(about, among)
-    if alike is None:  # no model: the chats with the most of the words
-        most = max(words.values(), default=0)
-        return [number for number in among if most and words.get(number, 0) == most], True
-
-    scores = {number: alike.get(number, 0) + WORDS_COUNT * words.get(number, 0) for number in among}
+    scores = _scores(about, among)
     top = max(scores.values(), default=0)
     fitting = [number for number in among if scores[number] >= max(MAYBE, top - AS_GOOD)]
     return sorted(fitting, key=scores.get, reverse=True), top >= SURE
 
 
+def closest(about: str, among: list[int], how_many: int = 3) -> list[int]:
+    """The nearest chats, also when none really fits."""
+    return sorted(among, key=_scores(about, among).get, reverse=True)[:how_many]
+
+
+def _scores(about: str, among: list[int]) -> dict[int, float]:
+    """How well each chat fits, by words and meaning together."""
+    words = _with_words(about, among)
+    alike = _by_meaning(about, among)
+    if alike is None:  # no model: only the words count
+        most = max(words.values(), default=0)
+        return {number: SURE if most and words.get(number, 0) == most else 0 for number in among}
+    return {number: alike.get(number, 0) + WORDS_COUNT * words.get(number, 0) for number in among}
+
+
 def best_messages(about: str, chat: int) -> list[int]:
     """The three questions in this chat that fit best (each with its answer)."""
-    numbers = _numbers_for([f"search_query: {about}"])
+    numbers = _numbers_for([QUESTION.format(about)])
     with storage.database() as db:
         if numbers is None:
             rows = db.execute("""SELECT number FROM messages WHERE chat = %s AND words @@ plainto_tsquery('english', %s)
@@ -83,7 +96,7 @@ def _with_words(about: str, among: list[int]) -> dict[int, float]:
 
 def _by_meaning(about: str, among: list[int]) -> dict[int, float] | None:
     """For the nearest chats, how alike their best part is (0 to 1). None if the model isn't there."""
-    numbers = _numbers_for([f"search_query: {about}"])
+    numbers = _numbers_for([QUESTION.format(about)])
     if numbers is None:
         return None
     with storage.database() as db:
@@ -102,6 +115,12 @@ def learn_new_messages() -> None:
 
     Called while Homeboy sleeps. The chat's title goes in too: it often says what "it" is.
     """
+    # The numbers of two models can't be compared: after a change of model, start again.
+    if storage.get_setting("meaning_model") != MODEL:
+        with storage.database() as db:
+            db.execute("UPDATE messages SET meaning = NULL")
+        storage.save_setting("meaning_model", MODEL)
+
     while True:
         with storage.database() as db:
             rows = db.execute("""
@@ -114,7 +133,8 @@ def learn_new_messages() -> None:
                 ORDER BY question.number DESC LIMIT 20""", (["", "search", "weather"],)).fetchall()
         if not rows:
             return
-        texts = [f"search_document: {row['title']}. {row['question']} {row['answer'] or ''}"[:2000] for row in rows]
+        texts = [DOCUMENT.format(title=row["title"] or "none", question=row["question"],
+                                 answer=row["answer"] or "")[:2000] for row in rows]
         numbers = _numbers_for(texts)
         if numbers is None:
             return  # no model: the search by words still works
@@ -126,7 +146,7 @@ def learn_new_messages() -> None:
 def _numbers_for(texts: list[str]) -> list[np.ndarray] | None:
     """Turn texts into the numbers that stand for their meaning. None if that isn't possible."""
     try:
-        # keep_alive: free its memory (about 400 MB) again after a minute.
+        # keep_alive: free its memory (about 700 MB) again after a minute.
         reply = requests.post("http://127.0.0.1:11434/api/embed", timeout=30,
                               json={"model": MODEL, "input": texts, "keep_alive": "1m"})
         reply.raise_for_status()
