@@ -400,7 +400,7 @@ a joke and a story it had made up itself).
 **Can it act without asking?** Only if you switch on "Do them without asking" on
 the Settings page, meant for strong models that score well on
 `evals/llm_tool_selection.py`. Risky ones still always ask. With the 3B model,
-keep it off.
+keep it off. The one exception is looking in your old chats: that never needs a question.
 
 **What the tests showed (20 Dec 2026, `evals/llm_tool_selection.py`, qwen2.5:3b):**
 147 phrases that need a tool, and 98 that don't (chat, questions, and the
@@ -439,6 +439,7 @@ How careful to be depends on how bad a mistake would be:
 | Low, easy to undo | open an app, volume, timer | Does it and **says what it did** ("Opening Spotify."), so you notice a mistake |
 | Unsure match | "play it cool" (a video? or just a phrase?), "open visual studio" (you have two) | **Asks first**: "Play it cool on YouTube?", "Open Visual Studio 2022?" If you say no, the LLM answers instead |
 | Picked by the LLM | "put some lofi on" (no rule for that wording) | **Asks first**: "Play lofi on YouTube?" If you say no, it just answers |
+| Harmless pick by the LLM | "we once talked about fixing my bike" | Looks in your old chats **without asking** (`harmless` in `tools/__init__.py`). It still asks "Which one?" if several fit |
 | Risky | "forget everything", "cancel all reminders"; later closing apps, sending messages, shutting down | **Always asks first**, whoever picked it (`ask_first` / `must_ask_first` in `tools/__init__.py`) |
 
 The "should I go ahead?" answer only counts as yes if it's clearly yes: "yes",
@@ -597,10 +598,10 @@ questions and answers that belong together. You never manage them by voice.
 
 | When | What happens |
 |---|---|
-| 30 quiet minutes, or you say "new chat" | The next question starts a new chat |
+| 30 quiet minutes, or you say "new chat" | The next question starts a new chat. It starts empty: old chats are only searched when you refer to one |
 | You restart Homeboy within those 30 minutes | It goes on where you were |
 | "do you know about the project we were working on" | Homeboy finds that chat and goes on with it. If several fit, it asks: "I found 2: Goa trip plan, on Tuesday; and Homeboy wake word, yesterday. Which one?" |
-| "what did we decide about the wake word", "what did we talk about yesterday" | It finds the chat and answers from it |
+| "what did we decide about the wake word", "what did we talk about yesterday" | It finds the chat, answers from it, and goes on in that chat |
 | Nothing fits | "I couldn't find a chat about quantum physics." It doesn't make something up |
 
 **What you see and what the LLM gets are kept apart.** A long chat doesn't fit in the
@@ -626,7 +627,9 @@ who used it lost the chats in their UI. Two separate records is the fix recommen
   not sure ("I'm not sure. Do you mean Goa trip plan, on Tuesday?"), or finds nothing that fits.
   Then it says so and names the closest three: "Is it one of those?"
 - Without the model the search goes on by words. The texts never leave the PC for this.
-- Old chats go to the LLM as information, with no tools attached.
+- Old chats go to the LLM as information, with no tools attached: the messages that fit the
+  question best, the last six, and the summary if there is one. Only chats of more than 20
+  messages get a summary; shorter ones don't need it.
 - We don't use LangGraph's checkpointer: two small tables do the same job more simply.
   It makes sense once Homeboy does tasks of several steps.
 
@@ -657,7 +660,10 @@ searching again brought nothing with the better model, and took 2 to 3 seconds. 
 rules went the right way. In one long test chat, the summary kept 9 of 9 facts (names,
 dates, budget, hotel). That's one chat: check important things on the History page.
 For wordings the rules miss ("we once talked about fixing my bike"), the LLM can pick
-the search itself (2 of 3 in a small try), and Homeboy asks first. With this extra tool it
+the search itself, at any moment in a chat. It doesn't ask first, because looking in your own
+chats is harmless. But don't count on the 3B model for this: it did in 2 of 3 in a small try, and
+in **0 of 8** in a second one ("which laptop did you suggest me last time"). Mentioning old chats in
+its instructions gave 2 of 6, so that wasn't kept. With this extra tool it
 picked a tool while just chatting in 12 of 96 phrases (10 of 98 before; only one of the 12
 was the new tool).
 

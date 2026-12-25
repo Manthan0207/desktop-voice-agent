@@ -79,7 +79,8 @@ if models:
 # 6. May the LLM run the commands it picks without asking?
 st.subheader("Commands the LLM picks")
 st.caption("When no rule understands a command, the LLM may pick one (\"put some lofi on\"). "
-           "Homeboy then asks first: \"Want me to play lofi on YouTube?\". "
+           "Homeboy then asks first: \"Play lofi on YouTube?\". "
+           "Only looking in your old chats needs no question. "
            "Risky ones (like \"cancel all reminders\") always ask.")
 acts = st.toggle("Do them without asking (only for a strong model)",
                  value=storage.get_setting("llm_acts_without_asking", False))

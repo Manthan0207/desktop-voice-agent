@@ -77,7 +77,7 @@ it off. More in [the guide](docs/HOW_IT_WORKS.md#chats-short-term-memory).
 
 Commands are picked by simple rules first (instant and certain). If no rule matches, the LLM
 may pick a tool, but Homeboy **asks you first** ("Play lofi on YouTube?") and only does it on a
-clear yes. Risky actions always ask. See
+clear yes. Only looking in your old chats needs no question, and risky actions always ask. See
 [section 6 of the guide](docs/HOW_IT_WORKS.md#6-tools-how-homeboy-does-things) for how it works and how it stays safe.
 
 ## Project layout

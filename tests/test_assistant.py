@@ -116,6 +116,15 @@ def test_llm_picks_are_asked_first(monkeypatch):
     assert command.unsure
 
 
+def test_the_llm_may_look_in_old_chats_without_asking(monkeypatch):
+    monkeypatch.setattr(assistant.storage, "get_setting", lambda name, default=None: False)
+    chats.start_new()
+    speaker = SilentSpeaker()
+    command = assistant.command_from_llm({"name": "chat_find", "args": {"about": "submarines"}})
+    assistant.use_tool(command, [], speaker, hear=lambda **_: "no")
+    assert speaker.said[0].startswith("I couldn't find")  # it searched right away
+
+
 def test_llm_picks_can_be_trusted_if_switched_on(monkeypatch):
     monkeypatch.setattr(assistant.storage, "get_setting", lambda name, default=None: True)
     assert not assistant.command_from_llm({"name": "open", "args": {"name": "spotify"}}).unsure

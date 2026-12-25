@@ -28,6 +28,7 @@ class Tool:
     description: str         # what it does, for the "should I go ahead?" question
     ask_first: bool = False
     looks_up: bool = False
+    harmless: bool = False   # only looks at your own things: the LLM may use it without asking
 
 
 TOOLS = {
@@ -49,7 +50,7 @@ TOOLS = {
     "memory_forget_all": Tool(memory.forget_everything, "forget everything I remember about you",
                               ask_first=True),
     "chat_new":        Tool(old_chats.new_chat, "start a new chat"),
-    "chat_find":       Tool(old_chats.find_chat, "look for {about} in our old chats"),
+    "chat_find":       Tool(old_chats.find_chat, "look for {about} in our old chats", harmless=True),
     "weather":         Tool(weather.weather, "check the weather", looks_up=True),
     "search":          Tool(search.search, "search the web for {query}", looks_up=True),
 }

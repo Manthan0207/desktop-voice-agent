@@ -283,8 +283,8 @@ def spoken(value) -> str:
 def command_from_llm(call: dict) -> Command | None:
     """Turn the LLM's tool pick into a Command, or None if it doesn't fit the tool.
 
-    It's marked unsure, so Homeboy asks first ("Open Spotify?"), unless the
-    Settings page says this LLM may act without asking.
+    It's marked unsure, so Homeboy asks first ("Open Spotify?"), unless the tool
+    is harmless or the Settings page says this LLM may act without asking.
     """
     name, details = call["name"], call["args"]
     if name not in TOOLS:
@@ -295,7 +295,8 @@ def command_from_llm(call: dict) -> Command | None:
         log.info("llm picked %s with wrong inputs %s", name, private(details))
         return None
     log.info("llm picked %s %s", name, private(details))
-    return Command(name, details, unsure=not storage.get_setting("llm_acts_without_asking", False))
+    may_act = TOOLS[name].harmless or storage.get_setting("llm_acts_without_asking", False)
+    return Command(name, details, unsure=not may_act)
 
 
 def use_tool(command: Command, history: list[tuple[str, str]], speaker: Speaker,
