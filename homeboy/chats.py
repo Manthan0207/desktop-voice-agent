@@ -31,6 +31,7 @@ class Chat:
     summary: str = ""          # of the messages that are no longer in `messages`
     messages: list = field(default_factory=list)  # (role, text), oldest first
     last_used: datetime = field(default_factory=datetime.now)
+    looked_up: str = ""        # from an old chat you asked about, for your next questions
 
 
 current = Chat()
@@ -51,9 +52,10 @@ def is_on() -> bool:
 # ----- The chat you're in now -----
 
 def for_llm() -> list[tuple[str, str]]:
-    """What the LLM gets of this chat: a summary (if there is one) and the newest messages."""
-    summary = [("summary", current.summary)] if current.summary else []
-    return summary + current.messages[-config.MAX_HISTORY:]
+    """What the LLM gets of this chat: a summary (if there is one) with what was looked up
+    in an old chat, and the newest messages."""
+    summary = "\n\n".join(text for text in (current.summary, current.looked_up) if text)
+    return ([("summary", summary)] if summary else []) + current.messages[-config.MAX_HISTORY:]
 
 
 def save_turn(question: str, answer: str, tool: str = "") -> None:
@@ -76,6 +78,12 @@ def save_turn(question: str, answer: str, tool: str = "") -> None:
             text = HIDDEN if looks_secret(text) else text
             db.execute("INSERT INTO messages (chat, role, text, tool, made) VALUES (%s, %s, %s, %s, %s)",
                        (current.number, role, text, tool, now))
+
+
+def mentions(about: str) -> bool:
+    """Was this said in the chat you're in now (in the part the LLM still gets)?"""
+    said = " ".join(text for _, text in for_llm()).lower()
+    return all(word in said for word in about.lower().split())
 
 
 def start_new() -> None:

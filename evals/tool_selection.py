@@ -7,7 +7,8 @@ Homeboy ask "should I...?" first counts as right, since you can say no. Nothing 
 the router only decides, it doesn't run the tools.
 Add a case to evals/tool_cases.py whenever Homeboy misunderstands you.
 """
-from evals.tool_cases import CASES, CHAT_CASES, CHAT_FRESH, FRESH, MEMORY_CASES, MEMORY_FRESH, SECOND_ROUND
+from evals.tool_cases import (CASES, CHAT_CASES, CHAT_FRESH, FRESH, MEMORY_CASES, MEMORY_FRESH,
+                              SAID_BEFORE_CASES, SAID_BEFORE_FRESH, SECOND_ROUND)
 from homeboy import router
 from homeboy.tools import apps
 
@@ -30,8 +31,8 @@ def main() -> None:
     apps.load_app_list()  # "start X" needs to know which apps exist
 
     rounds = (
-        ("Cases the rules were built from", CASES + SECOND_ROUND + MEMORY_CASES + CHAT_CASES),
-        ("Fresh phrasings (never tuned to: the honest score)", FRESH + MEMORY_FRESH + CHAT_FRESH),
+        ("Cases the rules were built from", CASES + SECOND_ROUND + MEMORY_CASES + CHAT_CASES + SAID_BEFORE_CASES),
+        ("Fresh phrasings (never tuned to: the honest score)", FRESH + MEMORY_FRESH + CHAT_FRESH + SAID_BEFORE_FRESH),
     )
     for title, cases in rounds:
         print(f"== {title}")

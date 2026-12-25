@@ -601,7 +601,8 @@ questions and answers that belong together. You never manage them by voice.
 | 30 quiet minutes, or you say "new chat" | The next question starts a new chat. It starts empty: old chats are only searched when you refer to one |
 | You restart Homeboy within those 30 minutes | It goes on where you were |
 | "do you know about the project we were working on" | Homeboy finds that chat and goes on with it. If several fit, it asks: "I found 2: Goa trip plan, on Tuesday; and Homeboy wake word, yesterday. Which one?" |
-| "what did we decide about the wake word", "what did we talk about yesterday" | It finds the chat, answers from it, and goes on in that chat |
+| "what did we decide about the wake word", "which laptop did you suggest me last time" | It answers from that chat, but **you stay in the one you're in**. What it found is kept for your next questions ("and how much was it?") until this chat ends or Homeboy restarts |
+| "what was the hotel you mentioned earlier" | "Earlier" and "before" can mean a minute ago, so it looks in this chat first, then in old ones |
 | Nothing fits | "I couldn't find a chat about quantum physics." It doesn't make something up |
 
 **What you see and what the LLM gets are kept apart.** A long chat doesn't fit in the
@@ -663,7 +664,10 @@ For wordings the rules miss ("we once talked about fixing my bike"), the LLM can
 the search itself, at any moment in a chat. It doesn't ask first, because looking in your own
 chats is harmless. But don't count on the 3B model for this: it did in 2 of 3 in a small try, and
 in **0 of 8** in a second one ("which laptop did you suggest me last time"). Mentioning old chats in
-its instructions gave 2 of 6, so that wasn't kept. With this extra tool it
+its instructions gave 2 of 6, so that wasn't kept. Instead there's a rule for "you suggested / told
+me / we talked about" together with "last time / yesterday / a few days ago" (`said_before_rule`):
+9 of 9 phrases written before the rule went to the search, and none of the 8 others did. With this
+extra tool it
 picked a tool while just chatting in 12 of 96 phrases (10 of 98 before; only one of the 12
 was the new tool).
 

@@ -2,6 +2,7 @@
 
     "new chat"                                        -> the next question starts fresh
     "do you know about the project we were working on" -> finds that chat and goes on with it
+    "what did we decide about the wake word"          -> answers from that chat, but stays in this one
 
 If several chats fit, Homeboy asks which one. By voice it names three at most
 (nobody remembers a longer list); the History page shows them all.
@@ -26,14 +27,18 @@ def new_chat() -> Result:
 
 
 def find_chat(about: str = "", when: str = "", tell: bool = True, answer: str | None = None) -> Result:
-    """Find an old chat, and make it the current one.
+    """Find an old chat, to answer from it or to go on with it.
 
     about:  what it was about ("goa trip"), or "" for the latest ones.
-    when:   "yesterday", "last week"... or "".
-    tell:   True if they want to know something from it ("what did we decide about...").
-            False if they only want to go on with it ("do you know about...").
+    when:   "yesterday", "last week"... or "". "earlier" can also be a minute ago, in this chat.
+    tell:   True if they want to know something from it ("what did we decide about..."). You stay in this chat.
+            False if they want to go on with it ("do you know about..."). It becomes the current chat.
     answer: what the user said when we asked which one.
     """
+    if when == "earlier":
+        if chats.current.messages and chats.mentions(about):
+            return Result()  # it was in this chat, so the LLM already has it
+        when = ""
     if not about and not when and chats.current.messages:
         return _go_on_with_current()  # "what were we talking about": this chat, right now
 
@@ -74,11 +79,14 @@ def _listed(names: list[str]) -> str:
 
 
 def _open(chat: dict, about: str, tell: bool) -> Result:
-    chats.open_chat(chat["number"])
     if not tell:
+        chats.open_chat(chat["number"])
         return Result(say=f"Yes, I remember: {chat['title']}, {_day(chat['last_used'])}. Let's go on from there.")
-    return Result(facts=f"From an earlier chat between the user and you, {_day(chat['last_used'])}, "
-                        f"about: {chat['title']}\n{chats.notes_about(chat['number'], about)}")
+    notes = (f"From an earlier chat between the user and you, {_day(chat['last_used'])}, "
+             f"about: {chat['title']}\n{chats.notes_about(chat['number'], about)}")
+    if chat["number"] != chats.current.number:
+        chats.current.looked_up = notes  # for "and what was the budget?"
+    return Result(facts=notes)
 
 
 def _go_on_with_current() -> Result:

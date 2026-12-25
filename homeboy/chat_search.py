@@ -68,13 +68,14 @@ def _scores(about: str, among: list[int]) -> dict[int, float]:
 def best_messages(about: str, chat: int) -> list[int]:
     """The three questions in this chat that fit best (each with its answer)."""
     numbers = _numbers_for([QUESTION.format(about)])
+    rows = []
     with storage.database() as db:
-        if numbers is None:
-            rows = db.execute("""SELECT number FROM messages WHERE chat = %s AND words @@ plainto_tsquery('english', %s)
-                                 ORDER BY number DESC LIMIT 3""", (chat, about)).fetchall()
-        else:
+        if numbers is not None:
             rows = db.execute("""SELECT number FROM messages WHERE chat = %s AND meaning IS NOT NULL
                                  ORDER BY meaning <=> %s LIMIT 3""", (chat, numbers[0])).fetchall()
+        if not rows:  # no model, or this chat is too new: Homeboy learns the meaning while it sleeps
+            rows = db.execute("""SELECT number FROM messages WHERE chat = %s AND words @@ plainto_tsquery('english', %s)
+                                 ORDER BY number DESC LIMIT 3""", (chat, about)).fetchall()
     return [row["number"] for row in rows]
 
 

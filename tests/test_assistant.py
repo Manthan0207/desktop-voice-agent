@@ -125,6 +125,17 @@ def test_the_llm_may_look_in_old_chats_without_asking(monkeypatch):
     assert speaker.said[0].startswith("I couldn't find")  # it searched right away
 
 
+def test_earlier_in_this_chat_goes_to_the_llm(monkeypatch):
+    monkeypatch.setattr(assistant, "answer_out_loud", lambda history, speaker, facts="", picked=None: ("Sea View.", ""))
+    chats.start_new()
+    chats.save_turn("a good hotel in goa?", "Sea View.")
+    speaker = SilentSpeaker()
+    assistant.have_conversation("what was the hotel you mentioned earlier", speaker, "homeboy", greet=False,
+                                hear=lambda **_: None, typed=True)
+    assert speaker.said == []  # no "I couldn't find"
+    assert chats.for_llm()[-1] == ("assistant", "Sea View.")
+
+
 def test_llm_picks_can_be_trusted_if_switched_on(monkeypatch):
     monkeypatch.setattr(assistant.storage, "get_setting", lambda name, default=None: True)
     assert not assistant.command_from_llm({"name": "open", "args": {"name": "spotify"}}).unsure
@@ -216,8 +227,7 @@ def test_log_files_roll_over_and_old_ones_are_deleted(monkeypatch, tmp_path):
         log.setLevel(log_level)
 
 
-def test_a_found_chat_becomes_the_current_one(monkeypatch):
-    # The question that found it, and its answer, belong to the old chat.
+def test_asking_about_an_old_chat_stays_in_this_one(monkeypatch):
     monkeypatch.setattr(chat_search, "_numbers_for", lambda texts: None)  # no Ollama in the tests
     chats.delete([chat["number"] for chat in chats.all_chats()])
     chats.start_new()
@@ -232,8 +242,13 @@ def test_a_found_chat_becomes_the_current_one(monkeypatch):
     assistant.have_conversation("what did we say about the goa trip", SilentSpeaker(), "homeboy",
                                 greet=False, hear=lambda **_: None, typed=True)
     assert "how many days" in seen["facts"]
-    assert chats.current.number == goa
-    assert [m["text"] for m in chats.messages_of(goa)][-1] == "Yes, we were planning your Goa trip."
+    assert chats.current.number != goa and len(chats.messages_of(goa)) == 2  # the old one is untouched
+    assert chats.for_llm()[-1] == ("assistant", "Yes, we were planning your Goa trip.")
+
+    # "Do you remember..." goes on with the old chat, so this question belongs there.
+    assistant.have_conversation("do you remember the goa trip we were planning", SilentSpeaker(), "homeboy",
+                                greet=False, hear=lambda **_: None, typed=True)
+    assert chats.current.number == goa and len(chats.messages_of(goa)) == 4
 
 
 def test_new_chat_by_voice(monkeypatch):

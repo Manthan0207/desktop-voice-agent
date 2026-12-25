@@ -71,7 +71,8 @@ and passwords, PINs and card numbers are refused. More in
 [the guide](docs/HOW_IT_WORKS.md#long-term-memory).
 
 Chats are saved too. "do you know about the project we were working on" finds the right one and
-goes on with it, also after a restart; if several fit, Homeboy asks which one. "new chat" starts
+goes on with it, also after a restart; if several fit, Homeboy asks which one. "which laptop did you
+suggest me last time" answers from the old chat without leaving this one. "new chat" starts
 fresh. Voice and the browser chat page share the same chats. The **History** page shows everything as it was said, and lets you search, delete or switch
 it off. More in [the guide](docs/HOW_IT_WORKS.md#chats-short-term-memory).
 

@@ -305,7 +305,7 @@ def use_tool(command: Command, history: list[tuple[str, str]], speaker: Speaker,
 
     Returns the same as answer_out_loud: (answer, what they said if they interrupted).
     Returns None if Homeboy wasn't sure what they meant and they said no when
-    asked. Then the LLM should answer instead.
+    asked, or if the tool wasn't needed. Then the LLM should answer instead.
     """
     tool = TOOLS[command.tool]
 
@@ -336,6 +336,8 @@ def use_tool(command: Command, history: list[tuple[str, str]], speaker: Speaker,
 
     if result.facts:
         return answer_out_loud(history, speaker, facts=result.facts)
+    if not result.say:
+        return None
     speaker.say_and_wait(result.say)
     return result.say, ""
 

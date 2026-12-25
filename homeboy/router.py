@@ -180,6 +180,35 @@ def chat_rule(text: str) -> Command | None:
                                  "tell": tell})
 
 
+# The pieces of "which laptop did you suggest me last time":
+EARLIER = re.compile(r"\b(?:last time|the other day|(?:a few|some|a couple of) (?:days|weeks) ago|(?:a while|some time) ago|"
+                     r"earlier(?: (?:today|this week|this month))?|before|yesterday|last (?:week|month)|once)\b")
+YOU_SAID = re.compile(  # only the past: "can you tell me what happened last week" is a normal question
+    r"\b(?:did you (?:suggest|recommend|tell|give|explain|mention|show|say)"
+    r"|you (?:suggested|recommended|told|gave|explained|mentioned|showed|said|helped)"
+    r"|i (?:told|asked) you)\b(?: me)?(?: (?:about|with))?")
+WE_TALKED = re.compile(r"^we (?:once |already )?(?:talked|spoke|chatted|discussed)\b(?: about)?")
+ASKS = re.compile(r"\b(?:what|which|when|who|where|how|again|remind)\b")
+SMALL_WORDS = re.compile(r"\b(?:what|which|when|who|where|how|much|was|were|is|it|one|me|to|of|for|name|again|remind|"
+                         r"any|idea|can|go|over|should|answer)\b")
+
+
+def said_before_rule(text: str) -> Command | None:
+    """Something from an earlier chat: "what was the hotel you recommended last week"."""
+    said = WE_TALKED.search(text) or (ASKS.search(text) and YOU_SAID.search(text))
+    earlier = EARLIER.search(text)
+    if not said or not earlier:
+        return None
+    about = text
+    for words in (WE_TALKED, YOU_SAID, EARLIER, SAYS_NOTHING, SMALL_WORDS):
+        about = words.sub(" ", about)
+    limit = CHAT_WHEN.search(text)
+    when = (limit[1] or "") if limit else ""
+    if earlier[0] in ("before", "earlier"):
+        when = "earlier"  # that can also be a minute ago, in this chat
+    return Command("chat_find", {"about": " ".join(about.split()), "when": when, "tell": True})
+
+
 def media_rule(text: str) -> Command | None:
     if re.fullmatch(
         r"(?:pause|resume|unpause|play)(?: the| my)?(?: music| song| video| playback| media| it)?|"
@@ -404,6 +433,7 @@ RULES = [
     search_rule,
     open_rule,
     weather_rule,
+    said_before_rule,  # after the commands: "remind me to call the plumber you suggested last week"
     needs_internet_rule,
 ]
 

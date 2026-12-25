@@ -6,7 +6,7 @@ import pytest
 
 from homeboy import chat_search, chats, config, llm, status, storage
 from homeboy.tidy_chats import clean_title, tidy_up
-from homeboy.tools import old_chats
+from homeboy.tools import base, old_chats
 
 
 @pytest.fixture(autouse=True)
@@ -104,7 +104,33 @@ def test_one_match_is_opened():
     goa, _ = goa_and_wake_word()
     result = old_chats.find_chat("goa trip")
     assert "January is best" in result.facts
-    assert chats.current.number == goa
+    assert chats.current.number != goa  # a question: you stay in the chat you were in
+    assert old_chats.find_chat("goa trip", tell=False).say
+    assert chats.current.number == goa  # "do you remember the goa trip": now you're in that one
+
+
+def test_what_was_looked_up_stays_for_the_next_question():
+    goa_and_wake_word()
+    chats.start_new()
+    chats.save_turn("hi", "Hey!")
+    here = chats.current.number
+    old_chats.find_chat("goa trip")
+    chats.save_turn("what did we decide about goa", "January.", "chat_find")
+    chats.check_current()
+    assert chats.current.number == here
+    messages = llm.build_messages(chats.for_llm() + [("user", "and why then?")])
+    assert "January is best" in messages[0].content  # as information, not as something said here
+    assert messages[1].content == "hi"
+    chats.start_new()
+    assert chats.for_llm() == []
+
+
+def test_earlier_can_mean_this_chat():
+    goa_and_wake_word()
+    chats.start_new()
+    chats.save_turn("a good hotel in goa?", "Sea View.")
+    assert old_chats.find_chat("hotel", when="earlier") == base.Result()  # the LLM still has it
+    assert "January is best" in old_chats.find_chat("goa trip", when="earlier").facts  # not said here
 
 
 def test_several_matches_ask_which_one():
@@ -121,7 +147,7 @@ def test_several_matches_ask_which_one():
     for answer, chosen in [("the first one", wake), ("the second one", goa), ("two", goa), ("the last one", goa),
                            ("the goa one", goa), ("the one from yesterday", wake)]:
         chats.start_new()
-        assert old_chats.find_chat("", answer=answer).facts
+        assert old_chats.find_chat("", tell=False, answer=answer).say.startswith("Yes, I remember")
         assert chats.current.number == chosen, answer
 
     for answer in ("no", "never mind", "the third one"):
@@ -138,7 +164,7 @@ def test_only_going_on_needs_no_llm():
 
 def test_when_it_was():
     goa, wake = goa_and_wake_word()
-    old_chats.find_chat(when="yesterday")
+    old_chats.find_chat(when="yesterday", tell=False)
     assert chats.current.number == wake
 
 
@@ -149,8 +175,7 @@ def test_nothing_found_is_said_honestly():
     assert asked.needs_answer
     assert asked.say.startswith("I couldn't find one about quantum physics. The closest: Homeboy wake word, yesterday;")
     assert old_chats.find_chat("quantum physics", answer="no").say == "Okay, never mind."
-    assert old_chats.find_chat("quantum physics", answer="the goa one").facts
-    assert chats.current.number == goa
+    assert "January is best" in old_chats.find_chat("quantum physics", answer="the goa one").facts
 
 
 def test_what_were_we_talking_about_means_this_chat():
@@ -323,8 +348,7 @@ def test_not_sure_asks_first(monkeypatch):
     asked = old_chats.find_chat("sunny place")
     assert asked.needs_answer and asked.say.startswith("I'm not sure. Do you mean Goa trip plan, ")
     assert old_chats.find_chat("sunny place", answer="no").say == "Okay, never mind."
-    assert old_chats.find_chat("sunny place", answer="yes").facts
-    assert chats.current.number == goa
+    assert "January is best" in old_chats.find_chat("sunny place", answer="yes").facts
 
 
 def test_only_new_messages_are_learned(monkeypatch):

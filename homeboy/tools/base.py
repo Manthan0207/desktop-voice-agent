@@ -29,6 +29,7 @@ class Result:
     needs_answer: `say` is a question ("When should I remind you?"). Homeboy
            listens for the answer and runs the tool again, with the answer
            added to its "text" detail.
+    Nothing at all means: no tool needed after all, let the LLM answer.
     """
     say: str = ""
     facts: str = ""

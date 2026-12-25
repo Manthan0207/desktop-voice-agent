@@ -343,3 +343,39 @@ CHAT_FRESH = [
     ("do you remember the movie Titanic", None, {}),
     ("what did Gandhi talk about in his speeches", None, {}),
 ]
+
+# ----- "last time you suggested...": the 3B model missed all of these (0 of 8) -----
+SAID_BEFORE_CASES = [
+    ("which laptop did you suggest me last time", "chat_find", {"about": "laptop", "tell": True}),
+    ("we once talked about fixing my bike", "chat_find", {"about": "fixing bike"}),
+    ("you gave me a pasta recipe a few days ago, what was it", "chat_find", {"about": "pasta recipe"}),
+    ("earlier this week you explained recursion to me, can we go over it again", "chat_find", {"about": "recursion"}),
+    ("what was the name of that hotel you recommended before", "chat_find", {"about": "hotel", "when": "earlier"}),
+    ("I told you about my interview the other day, any idea when it was", "chat_find", {"about": "interview"}),
+    ("last time you helped me with a budget, how much was left", "chat_find", {}),
+    # Should NOT look in old chats:
+    ("can you tell me what happened last week", None, {}),
+    ("you said it would rain yesterday", None, {}),
+    ("what did you say", None, {}),
+]
+
+SAID_BEFORE_FRESH = [  # written before the rule
+    ("what was that movie you recommended last week", "chat_find", {"when": "last week"}),
+    ("which phone did you tell me to buy yesterday", "chat_find", {"when": "yesterday"}),
+    ("you told me a trick for sleeping better a while ago, what was it", "chat_find", {}),
+    ("hey what was the book you mentioned the other day", "chat_find", {}),
+    ("remind me which exercise you suggested for back pain last time", "chat_find", {}),
+    ("we discussed my thesis topic last month", "chat_find", {"when": "last month"}),
+    ("how did you say I should cook the rice the other day", "chat_find", {}),
+    ("I asked you about visas some time ago, what was the answer", "chat_find", {}),
+    ("can you explain that sorting thing again, the one you showed me last week", "chat_find", {}),
+    # Should NOT look in old chats:
+    ("what did you do yesterday", None, {}),
+    ("my doctor told me last week to drink more water, why", None, {}),
+    ("what should I check before you start the timer", None, {}),
+    ("who won the match yesterday", "search", {}),  # the web, not our chats
+    ("I told you to stop", None, {}),
+    ("what did they say about the budget last week", None, {}),
+    ("why did you wake up before I called you", None, {}),
+    ("we went hiking last week, what should I pack next time", None, {}),
+]
