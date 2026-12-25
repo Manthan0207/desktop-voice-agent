@@ -70,7 +70,7 @@ drawn in code by `icons.py`):
 
 Right-click it for the menu:
 
-- **Settings** and **Memory** open those pages. The first time takes up to 15 seconds,
+- **Settings**, **Memory** and **History** open those pages. The first time takes up to 15 seconds,
   because their little web server starts then. Only your own PC can open them.
 - **Mute the mic** really closes the microphone (we checked with Windows' own list of
   recording programs). If you mute while talking, the half-recorded sound is thrown
@@ -160,7 +160,7 @@ Your settings, API keys and the log are kept in one folder, separate from the co
 
 | File | What's in it |
 |---|---|
-| `homeboy.db` | Settings, reminders and memories, in a small SQLite database |
+| `homeboy.db` | Settings, reminders, memories and chats, in a small SQLite database |
 | `.env` | API keys saved from the Settings page |
 | `homeboy.log` | What Homeboy did |
 
@@ -340,6 +340,7 @@ Homeboy talks* isn't built yet.
 | Weather | "will it rain tomorrow", "weather in Pune", "do I need an umbrella" | Open-Meteo. No city said = Ahmedabad (`HOME_CITY`) |
 | Web search | "search for ...", "google ...", "look up ...", "latest news about ...", "who won ...", "price of ..." | DuckDuckGo search, summed up by the LLM |
 | Memory | "remember that my sister's name is Priya", "what do you remember about me", "forget my wifi", "forget that", "forget everything" | Kept across restarts. See "Long-term memory" below |
+| Chats | "new chat", "do you know about the project we were working on", "what did we talk about yesterday", "continue where we left off" | Finds an old chat and goes on with it. See "Chats" below |
 
 ### How it decides: rules first, then the LLM (asking you)
 
@@ -575,12 +576,55 @@ speaker opens its sound device at the very start, on the main thread, before
 its helpers start. Since step 4 the speaker keeps the mic open all the time
 too, and Google's listening opens it a second time; Windows allows that.
 
-### Conversation memory
+### Chats (short-term memory)
 
-Homeboy remembers the conversation while the program runs, including across
-naps, but forgets it when you close it. Only the last 20 messages are sent to
-the LLM (`MAX_HISTORY`), to keep it fast. Each time, it also tells the LLM the
-current date and time, and what you asked it to remember (next section).
+Every chat is saved, so it survives a restart (`chats.py`). A chat is a **thread**:
+questions and answers that belong together. You never manage them by voice.
+
+| When | What happens |
+|---|---|
+| 30 quiet minutes, or you say "new chat" | The next question starts a new chat |
+| You restart Homeboy within those 30 minutes | It goes on where you were |
+| "do you know about the project we were working on" | Homeboy finds that chat and goes on with it. If several fit, it asks: "I found 2: Goa trip plan, on Tuesday; and Homeboy wake word, yesterday. Which one?" |
+| "what did we decide about the wake word", "what did we talk about yesterday" | It finds the chat and answers from it |
+| Nothing fits | "I couldn't find a chat about quantum physics." It doesn't make something up |
+
+**What you see and what the LLM gets are kept apart.** A long chat doesn't fit in the
+LLM's memory, so older messages are summarized for it. The messages themselves are
+never changed or deleted by that. For a chat of 24 messages:
+
+| | Contains |
+|---|---|
+| You, on the History page | All 24, exactly as they were said |
+| The LLM | A summary of messages 1 to 14, then 15 to 24 word for word |
+
+LangChain's own summarizing tool replaces the old messages with the summary; people
+who used it lost the chats in their UI. Two separate records is the fix recommended there.
+
+- Summaries and titles are made by the LLM **while Homeboy sleeps** (`tidy_chats.py`),
+  and stop the moment you wake it. A summary only ever covers its own chat, and the
+  History page shows it, so you can check it.
+- The search counts how many of your words each chat contains (SQLite's word index).
+  It finds "fixed" for "fixing", but not "holiday" for "trip". Searching by meaning can
+  be added later: the model for it (`nomic-embed-text`) is small.
+- Old chats go to the LLM as information, with no tools attached.
+- We don't use LangGraph's checkpointer: two small tables do the same job more simply.
+  It makes sense once Homeboy does tasks of several steps.
+
+**The History page** (tray menu, or `uv run streamlit run app.py`, then "history")
+shows what Homeboy heard, which tool it used and what it answered. Tick "Homeboy
+misunderstood this" on the bad ones: they're the best new test cases. You can search,
+delete one chat or all, choose how long chats are kept (90 days at first), or switch
+saving off. Anything that looks like a password or PIN is hidden. The browser chat
+page (`app.py`) isn't part of this yet.
+
+**What the tests showed (25 Dec 2026, qwen2.5:3b):** 15/15 phrases written before the
+rules went the right way. In one long test chat, the summary kept 9 of 9 facts (names,
+dates, budget, hotel). That's one chat: check important things on the History page.
+For wordings the rules miss ("we once talked about fixing my bike"), the LLM can pick
+the search itself (2 of 3 in a small try), and Homeboy asks first. With this extra tool it
+picked a tool while just chatting in 12 of 96 phrases (10 of 98 before; only one of the 12
+was the new tool).
 
 ### Long-term memory
 
@@ -670,6 +714,7 @@ assistant.py            Start here: sleep → wake → talk loop, and interrupti
 app.py                  Browser chat page (Streamlit)
 pages/settings.py       Settings page: pick the LLM, save API keys
 pages/memory.py         Memory page: see, edit and forget what Homeboy remembers
+pages/history.py        History page: your chats, as they were said
 homeboy/
     config.py           ALL settings: wake word, voice, speed, LLM providers, timeouts, prompt
     storage.py          Your data folder: settings database, API keys, log
@@ -681,6 +726,8 @@ homeboy/
     interrupt.py        Backup interrupt: a key press
     tray.py             The face next to the clock, and its menu
     icons.py            Draws the face, one short animation per mood
+    chats.py            Your chats: saving, finding, and what the LLM gets of them
+    tidy_chats.py       Titles and summaries, made while Homeboy sleeps
     errors.py           Turns LLM errors into clear sentences: what's wrong, what to do
     status.py           What Homeboy is doing now, and whether the mic is muted
     startup.py          Start with Windows, and only one Homeboy at a time
@@ -690,6 +737,7 @@ homeboy/
         apps.py         Open apps, websites, YouTube
         pc.py           Media keys, volume, battery, time, date
         reminders.py    Timers and reminders, and understanding times
+        old_chats.py    "New chat", and finding an old one ("which one?")
         memory.py       Long-term memory: remember, forget, and what the LLM is told
         weather.py      Weather (Open-Meteo)
         search.py       Web search (DuckDuckGo)
@@ -796,4 +844,5 @@ Things big systems do that we left for later, and why:
 | **Search instead of sending all**: find the few memories that matter for the question (meaning + keyword search) | Only needed past about 50 memories |
 | **Show which memory was used** for an answer, like ChatGPT's "sources" | Nice to have once there are many memories |
 | **Private chat**: a mode that doesn't use or save memory, like ChatGPT's temporary chats | Switching memory off covers it for now |
-| **Remembering past conversations** after a restart | Separate feature, bigger privacy question |
+| **Finding chats by meaning** ("that holiday thing" finds "Goa trip") | Searching by words comes first. We measure on real phrases whether it's needed |
+| **Projects**: chats and memories grouped by project, like in ChatGPT | Threads and the search cover the start of it |

@@ -20,7 +20,7 @@ ollama pull qwen2.5:3b
 
 While the voice assistant runs, its **face is in the tray**, next to the clock (it may be behind
 the `^` arrow; drag it out to keep it visible). It sleeps ("z z z"), listens, thinks and talks along.
-Right-click it for Settings, Memory, Mute the mic, **Start with Windows**, and Quit.
+Right-click it for Settings, Memory, History, Mute the mic, **Start with Windows**, and Quit.
 
 To run it without a terminal window: `.venv\Scripts\pythonw.exe assistant.py`
 (that's also what "Start with Windows" does).
@@ -61,6 +61,11 @@ Only what *you* say after "remember" is saved: web results and LLM answers never
 and passwords, PINs and card numbers are refused. More in
 [the guide](docs/HOW_IT_WORKS.md#long-term-memory).
 
+Chats are saved too. "do you know about the project we were working on" finds the right one and
+goes on with it, also after a restart; if several fit, Homeboy asks which one. "new chat" starts
+fresh. The **History** page shows everything as it was said, and lets you search, delete or switch
+it off. More in [the guide](docs/HOW_IT_WORKS.md#chats-short-term-memory).
+
 Commands are picked by simple rules first (instant and certain). If no rule matches, the LLM
 may pick a tool, but Homeboy **asks you first** ("Play lofi on YouTube?") and only does it on a
 clear yes. Risky actions always ask. See
@@ -73,6 +78,7 @@ assistant.py        Start here: the voice assistant's main loop (sleep → wake 
 app.py              The Streamlit chat page
 pages/settings.py   The Settings page: choose the LLM, save API keys
 pages/memory.py     The Memory page: see, edit and forget what Homeboy remembers
+pages/history.py    The History page: your chats, exactly as they were said
 homeboy/
     config.py       All settings: wake word, timeouts, voice speed, LLM providers, prompt
     storage.py      Where your data lives: settings database (SQLite), API keys, log
@@ -83,6 +89,8 @@ homeboy/
     interrupt.py    Backup interrupt: a key press
     tray.py         The face next to the clock, and its menu
     icons.py        Draws the face: sleeping, listening, thinking, talking, muted
+    chats.py        Your chats: saving, finding, and what the LLM gets of them
+    tidy_chats.py   Titles and summaries for chats, made while Homeboy sleeps
     errors.py       Turns LLM errors into clear sentences ("Your Groq key is missing...")
     status.py       What Homeboy is doing right now, and whether the mic is muted
     startup.py      Start with Windows, and only one Homeboy at a time
@@ -155,4 +163,5 @@ In order (details in [the guide](docs/HOW_IT_WORKS.md#whats-next-in-order)):
 - Search memories instead of sending all of them, past about 50.
 - Show which memory an answer used.
 - A private chat mode that doesn't use or save memory.
-- Remembering past conversations after a restart.
+- Finding old chats by meaning, not only by words.
+- Projects: chats and memories grouped together.
