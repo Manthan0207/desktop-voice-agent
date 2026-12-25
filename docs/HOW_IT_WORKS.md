@@ -615,8 +615,11 @@ who used it lost the chats in their UI. Two separate records is the fix recommen
 shows what Homeboy heard, which tool it used and what it answered. Tick "Homeboy
 misunderstood this" on the bad ones: they're the best new test cases. You can search,
 delete one chat or all, choose how long chats are kept (90 days at first), or switch
-saving off. Anything that looks like a password or PIN is hidden. The browser chat
-page (`app.py`) isn't part of this yet.
+saving off. Anything that looks like a password or PIN is hidden.
+
+**Voice and browser share the same chats.** Start one by voice and go on typing on the chat
+page (`app.py`), or the other way round: each one reads what the other added, and goes on
+with whichever chat you used last. The chat page only talks: it can't set timers or open apps.
 
 **What the tests showed (25 Dec 2026, qwen2.5:3b):** 15/15 phrases written before the
 rules went the right way. In one long test chat, the summary kept 9 of 9 facts (names,
@@ -844,5 +847,5 @@ Things big systems do that we left for later, and why:
 | **Search instead of sending all**: find the few memories that matter for the question (meaning + keyword search) | Only needed past about 50 memories |
 | **Show which memory was used** for an answer, like ChatGPT's "sources" | Nice to have once there are many memories |
 | **Private chat**: a mode that doesn't use or save memory, like ChatGPT's temporary chats | Switching memory off covers it for now |
-| **Finding chats by meaning** ("that holiday thing" finds "Goa trip") | Searching by words comes first. We measure on real phrases whether it's needed |
+| **Finding chats by meaning** ("that holiday thing" finds "Goa trip") | Measured (25 Dec 2026) on 18 questions about 12 chats: searching by words found 8, the 3B LLM picking from the titles 11, by meaning (`nomic-embed-text`) 17. Next to build |
 | **Projects**: chats and memories grouped by project, like in ChatGPT | Threads and the search cover the start of it |

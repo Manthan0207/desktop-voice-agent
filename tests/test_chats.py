@@ -48,10 +48,16 @@ def test_a_restart_goes_on_with_a_chat_from_just_now():
 def test_a_new_chat_starts_after_30_quiet_minutes():
     chats.save_turn("hi", "Hello!")
     first = chats.current.number
-    chats.current.last_used = datetime.now() - timedelta(minutes=29)
+
+    def quiet_for(minutes: int) -> None:
+        chats.current.last_used = datetime.now().replace(microsecond=0) - timedelta(minutes=minutes)
+        with storage.database() as db:
+            db.execute("UPDATE chats SET last_used = ?", (chats.current.last_used.isoformat(),))
+
+    quiet_for(29)
     chats.check_current()
     assert chats.current.number == first
-    chats.current.last_used = datetime.now() - timedelta(minutes=31)
+    quiet_for(31)
     chats.check_current()
     assert chats.for_llm() == []
     chats.save_turn("something else", "Okay.")
@@ -205,3 +211,49 @@ def test_waking_up_stops_the_housekeeping(monkeypatch):
 
 def test_titles_are_cleaned():
     assert clean_title('Title: "Planning a Goa Trip."\nHere is why...') == "Planning a Goa Trip"
+
+
+# ----- The browser page and the voice assistant share their chats -----
+
+def in_the_browser(number: int | None, question: str, answer: str) -> int:
+    """The chat page is another program with its own `current`: play that here."""
+    voice = chats.current
+    if number is None:
+        chats.start_new()
+    else:
+        chats.open_chat(number)
+    chats.save_turn(question, answer)
+    typed_in = chats.current.number
+    with storage.database() as db:  # a bit later than what was said by voice
+        db.execute("UPDATE chats SET last_used = ? WHERE number = ?",
+                   ((datetime.now() + timedelta(seconds=5)).isoformat(timespec="seconds"), typed_in))
+    chats.current = voice
+    return typed_in
+
+
+def test_voice_knows_what_you_typed_in_the_same_chat():
+    chats.save_turn("my trip is to goa", "Nice!")
+    in_the_browser(chats.current.number, "it starts on 14 january", "Noted.")
+    chats.check_current()
+    assert ("user", "it starts on 14 january") in chats.for_llm()
+    assert ("user", "my trip is to goa") in chats.for_llm()
+
+
+def test_voice_goes_on_with_the_chat_you_just_typed_in():
+    chats.save_turn("volume question", "Okay.")
+    typed_in = in_the_browser(None, "let's talk about whales", "Sure!")
+    chats.check_current()
+    assert chats.current.number == typed_in
+
+
+def test_new_chat_by_voice_wins_over_an_older_one():
+    chats.save_turn("hi", "Hello!")
+    chats.start_new()
+    chats.check_current()
+    assert chats.for_llm() == []
+
+
+def test_titles_are_searched_too():
+    guitar = talk(("I can't switch from G to C fast enough", "Practice slowly."), title="Guitar chords practice")
+    talk(("what is a whale", "A mammal."), title="Whales")
+    assert [chat["number"] for chat in chats.find("guitar chords")] == [guitar]

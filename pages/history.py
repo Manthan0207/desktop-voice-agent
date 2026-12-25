@@ -65,6 +65,9 @@ for chat in found[:show]:
                         st.rerun()
             if message["number"] == chat["summarized_up_to"]:
                 st.info(f"The LLM no longer gets the messages above word for word, only this summary: {chat['summary']}")
+        if st.button("Go on with this chat", key=f"continue{chat['number']}"):
+            st.session_state["chat"] = chat["number"]  # the chat page opens it (see app.py)
+            st.switch_page("app.py")
         if st.button("Delete this chat", key=f"delete{chat['number']}"):
             chats.delete([chat["number"]])
             st.rerun()

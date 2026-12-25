@@ -77,7 +77,7 @@ def save_turn(question: str, answer: str, tool: str = "") -> None:
 
     tool: the tool that was used, or "" if the LLM just answered.
     """
-    now = datetime.now()
+    now = datetime.now().replace(microsecond=0)
     current.messages += [("user", question), ("assistant", answer)]
     current.last_used = now
     if not is_on():
@@ -106,19 +106,24 @@ def start_new() -> None:
 
 
 def check_current() -> None:
-    """Call before each question: is it time for a new chat?"""
-    quiet = datetime.now() - current.last_used
-    if quiet > timedelta(minutes=config.NEW_CHAT_AFTER_MINUTES):
-        start_new()
+    """Call before each question: is this still the right chat?
+
+    The voice assistant and the chat page in the browser are two programs that share
+    the same chats. If you used one of them more recently, the other goes on there.
+    """
+    latest = _rows("SELECT number, last_used FROM chats ORDER BY last_used DESC LIMIT 1")
+    if latest and datetime.fromisoformat(latest[0]["last_used"]) > current.last_used:
+        open_chat(latest[0]["number"])
     elif current.number is not None and not _rows("SELECT 1 FROM chats WHERE number = ?", (current.number,)):
         start_new()  # deleted on the History page: forget it here too
+
+    if datetime.now() - current.last_used > timedelta(minutes=config.NEW_CHAT_AFTER_MINUTES):
+        start_new()
 
 
 def continue_last() -> None:
     """After a restart: go on with the last chat, if it was only just used."""
-    latest = _rows("SELECT number FROM chats ORDER BY last_used DESC LIMIT 1")
-    if latest:
-        open_chat(latest[0]["number"])
+    current.last_used = datetime.min
     check_current()
 
 
@@ -161,14 +166,15 @@ def find(words: str, first_day: datetime | None = None, last_day: datetime | Non
     if not words:
         return chats
 
-    # How many of the words does each chat have?
+    # How many of the words does each chat have, in its messages or its title?
     score = dict.fromkeys((chat["number"] for chat in chats), 0)
     for word in words:
-        for row in _rows("""SELECT DISTINCT messages.chat FROM message_words
+        in_title = {chat["number"] for chat in chats if word in chat["title"].lower()}
+        in_messages = {row["chat"] for row in _rows("""SELECT DISTINCT messages.chat FROM message_words
                             JOIN messages ON messages.number = message_words.rowid
-                            WHERE message_words MATCH ?""", (f'"{word}"',)):
-            if row["chat"] in score:
-                score[row["chat"]] += 1
+                            WHERE message_words MATCH ?""", (f'"{word}"',))}
+        for number in (in_title | in_messages) & score.keys():
+            score[number] += 1
     best = max(score.values(), default=0)
     return [chat for chat in chats if best and score[chat["number"]] == best]
 
