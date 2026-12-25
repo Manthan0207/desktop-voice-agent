@@ -8,6 +8,8 @@ one you chose when installing PostgreSQL. That password is only used now, and no
 
 It makes a user and a database, both called "homeboy". That user can only use its own
 database, and gets a random password, kept in the .env file in your data folder.
+
+PostgreSQL's usual port is 5432. If yours is another one, add it at the end of the command.
 """
 import getpass
 import secrets
@@ -45,7 +47,7 @@ def set_up(host: str, port: int, admin_password: str) -> None:
 
 def main() -> None:
     print("Setting up Homeboy's database in PostgreSQL on this PC.")
-    port = int(input("Port [5432]: ").strip() or 5432)
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 5432
     password = getpass.getpass("Password of the postgres user (you won't see it while typing): ")
     try:
         set_up("127.0.0.1", port, password)
