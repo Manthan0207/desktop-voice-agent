@@ -17,6 +17,7 @@ stops talking and records what you say, so the start of your words isn't lost.
 
 stop() cuts off the sound mid-word and skips everything that was still waiting.
 """
+import logging
 import queue
 import threading
 import time
@@ -26,8 +27,11 @@ from dataclasses import dataclass
 import numpy as np
 import pyaudio
 
+from homeboy import status
 from homeboy.barge_in import FRAME, RATE, BargeInDetector
 from homeboy.tts import clean_for_speech, text_to_audio
+
+log = logging.getLogger("homeboy")
 
 SILENCE = np.zeros(FRAME, dtype=np.int16)  # 10 ms of nothing
 
@@ -73,10 +77,10 @@ class Speaker:
         # system from a background thread while the microphone is also starting
         # crashes the program, so it must happen first, on the main thread.
         # input=True and output=True: one stream that plays and records together.
-        self.stream = pyaudio.PyAudio().open(
-            format=pyaudio.paInt16, channels=1, rate=RATE,
-            input=True, output=True, frames_per_buffer=FRAME,
-        )
+        self.sound_system = pyaudio.PyAudio()
+        self.stream = self._open_stream(mic=True)
+        self.mic_wanted = True               # see set_mic
+        self.mic_changed = threading.Event()
 
         # daemon=True: these threads close by themselves when Homeboy quits.
         threading.Thread(target=self._make_audio, daemon=True).start()
@@ -100,6 +104,24 @@ class Speaker:
         """Stop talking right now, and forget everything that was waiting to be said."""
         self.round += 1
 
+    def set_mic(self, on: bool) -> None:
+        """Open or close the microphone. Closed, Homeboy can still talk, but hears nothing.
+
+        Waits until it's done, so nobody else starts using the mic at the same
+        moment (the audio system can crash if two threads do that).
+        """
+        if on == self.mic_wanted:
+            return
+        self.mic_changed.clear()
+        self.mic_wanted = on
+        self.mic_changed.wait(timeout=5)
+
+    def _open_stream(self, mic: bool):
+        return self.sound_system.open(
+            format=pyaudio.paInt16, channels=1, rate=RATE,
+            input=mic, output=True, frames_per_buffer=FRAME,
+        )
+
     def is_busy(self) -> bool:
         """True while there's anything still to say or still playing."""
         # unfinished_tasks counts the items that were added to a queue but
@@ -120,7 +142,8 @@ class Speaker:
     def get_interruption(self) -> bytes | None:
         """After an interruption: wait for the user to finish, and return what they said.
 
-        Returns raw audio (16-bit mono, RATE samples per second), or None if it never came.
+        Returns raw audio (16-bit mono, RATE samples per second), None if it never
+        came, or b"" if the mic was muted meanwhile.
         """
         try:
             return self.interruption.get(timeout=LONGEST_INTERRUPTION_MS / 1000 + 5)
@@ -140,6 +163,7 @@ class Speaker:
                     self.audio.put(Sound(round_number, text, samples, can_interrupt))
                 except Exception as error:  # e.g. no internet
                     print(f"[speaker] couldn't turn text into audio: {error}")
+                    log.warning("couldn't turn text into audio: %s", error)
 
             # Mark it handled only after the audio is in the next queue,
             # so is_busy() never sees a moment where both queues look empty.
@@ -169,11 +193,25 @@ class Speaker:
         position = 0      # how far into it we are, in samples
         recording = None  # while the user is interrupting: their words so far
         quiet_ms = 0      # how long they've been quiet while we record them
+        mic_on = True     # is the microphone open? (see set_mic)
 
         # The last BEFORE_MS of microphone sound (cleaned).
         recent = deque(maxlen=BEFORE_MS // 10)
 
         while True:
+            # 0. Muted or unmuted? Open the sound device again, without or with the mic.
+            if mic_on != self.mic_wanted:
+                try:
+                    new_stream = self._open_stream(mic=self.mic_wanted)
+                except OSError as error:  # e.g. the mic was unplugged: try again in a second
+                    log.warning("couldn't switch the mic: %s", error)
+                    time.sleep(1)
+                    continue
+                self.stream.close()
+                self.stream = new_stream
+                mic_on = self.mic_wanted
+                self.mic_changed.set()
+
             # 1. Decide what to play for the next 10 ms.
             if sound is not None and sound.round != self.round:
                 # stop() was called: cut this sentence off here.
@@ -194,14 +232,24 @@ class Speaker:
             else:
                 piece = SILENCE
 
+            status.talking = sound is not None  # the tray icon moves its mouth
+
             # 2. Play it, and hear what the microphone picked up at the same moment.
             self.stream.write(piece.tobytes())
-            mic = np.frombuffer(self.stream.read(FRAME, exception_on_overflow=False), dtype=np.int16)
+            if not mic_on:
+                mic = SILENCE
+            else:
+                mic = np.frombuffer(self.stream.read(FRAME, exception_on_overflow=False), dtype=np.int16)
             clean = self.detector.clean(mic, piece)  # the mic, minus Homeboy's own voice
             recent.append(clean)
 
             # 3. Make sense of what we heard.
-            if recording is not None:
+            if status.muted.is_set():
+                if recording is not None:  # muted while they were interrupting: throw it away
+                    self.interruption.put(b"")
+                    recording = None
+
+            elif recording is not None:
                 # The user is interrupting: record until they go quiet.
                 recording.append(clean)
                 quiet_ms = 0 if self.detector.is_speech(clean) else quiet_ms + 10
@@ -218,7 +266,7 @@ class Speaker:
                     recording = list(recent)  # include the start of their words
                     quiet_ms = 0
 
-            elif sound is None:
+            elif sound is None and mic_on:
                 self.detector.note_quiet(mic)  # learn the room's background noise
 
             # 4. Finished this sentence?

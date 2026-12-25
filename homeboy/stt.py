@@ -4,7 +4,7 @@ Uses Google's free speech recognition, so it needs internet.
 """
 import speech_recognition as sr
 
-from homeboy import config
+from homeboy import config, status
 
 recognizer = sr.Recognizer()
 recognizer.dynamic_energy_threshold = True  # keep adjusting to room noise
@@ -29,14 +29,19 @@ def listen(wait_seconds: float | None = 5, max_seconds: float | None = 10) -> st
     Returns:
         the text you said,
         ""   if it heard something but couldn't understand it,
-        None if nobody spoke within wait_seconds.
+        None if nobody spoke within wait_seconds, or the mic was muted.
     """
     try:
         with sr.Microphone() as mic:
+            # When muted, pretend the sound ended: that makes the recognizer stop at once.
+            read = mic.stream.read
+            mic.stream.read = lambda size: b"" if status.muted.is_set() else read(size)
             audio = recognizer.listen(mic, timeout=wait_seconds, phrase_time_limit=max_seconds)
     except sr.WaitTimeoutError:
         return None  # nobody spoke
 
+    if status.muted.is_set():
+        return None  # muted halfway: throw the recording away, don't send it to Google
     return to_text(audio)
 
 

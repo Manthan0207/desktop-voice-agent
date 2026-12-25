@@ -30,7 +30,7 @@ import sherpa_onnx
 
 from pywebrtc_audio import VoiceDetector
 
-from homeboy import config, storage
+from homeboy import config, status, storage
 from homeboy.barge_in import FRAME, LOUDER_BY_DB, SPEECH_CHANCE, loudness_db
 
 MODEL_URL = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/"
@@ -125,8 +125,10 @@ class WakeWordDetector:
                 return True
         return False
 
-    def wait(self, on_heard=None) -> bytes:
+    def wait(self, on_heard=None) -> bytes | None:
         """Wait for the wake word, then record what's said with it.
+
+        Returns None if the mic was muted before the wake word was heard.
 
         on_heard: called the moment the wake word is heard (Homeboy beeps).
         Returns the recording of what was said after the wake word (16-bit
@@ -136,7 +138,7 @@ class WakeWordDetector:
                               input=True, frames_per_buffer=CHUNK)
 
         def mic_chunks():
-            while True:
+            while not status.muted.is_set():
                 yield np.frombuffer(mic.read(CHUNK, exception_on_overflow=False), dtype=np.int16)
 
         try:
@@ -145,7 +147,7 @@ class WakeWordDetector:
             mic.stop_stream()
             mic.close()
 
-    def listen(self, chunks, on_heard=None) -> bytes:
+    def listen(self, chunks, on_heard=None) -> bytes | None:
         """The work of wait(), for any sound: the mic, or a recording in tests.
 
         chunks: pieces of sound, 0.1 seconds each, as 16-bit numbers.
@@ -164,7 +166,7 @@ class WakeWordDetector:
                 woke_up = True
                 break
         if not woke_up:
-            return b""  # the sound ran out (only happens in tests)
+            return None  # the sound ran out: the mic was muted
         if on_heard:
             on_heard()
 

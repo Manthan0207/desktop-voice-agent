@@ -33,6 +33,12 @@ WAKE_SPELLINGS = ["homeboy", "home boy"]
 WAKE_THRESHOLD = 0.25
 
 
+# ---------- Tray icon ----------
+
+# The Settings and Memory pages open at http://127.0.0.1:<this number>.
+PAGES_PORT = 8765
+
+
 # ---------- Conversation ----------
 
 GREETING = "Yo, what's up?"

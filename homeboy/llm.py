@@ -3,6 +3,7 @@
 Works with a local model through Ollama, or an online one (OpenAI, Anthropic,
 Groq, OpenRouter). Pick one on the Settings page, or see PROVIDERS in config.py.
 """
+import logging
 import os
 import re
 import time
@@ -16,6 +17,8 @@ from langchain_openai import ChatOpenAI
 
 from homeboy import config
 from homeboy.tools import LLM_TOOLS, memory
+
+log = logging.getLogger("homeboy")
 
 ERROR_REPLY = "Sorry, I couldn't reach my brain just now. Try again in a sec."
 EMPTY_REPLY = "Hmm, I've got nothing on that one."
@@ -210,6 +213,7 @@ def stream_reply(history: list[tuple[str, str]], facts: str = "", picked: list |
     except Exception as error:
         # No internet, Ollama not running, server busy... say so instead of crashing.
         print(f"[llm] error: {error}")
+        log.warning("the LLM failed: %s", error)
         yield ERROR_REPLY
         return
 
@@ -233,18 +237,22 @@ def get_reply(history: list[tuple[str, str]]) -> str:
     return " ".join(stream_reply(history))
 
 
-def warm_up() -> None:
+def warm_up() -> bool:
     """Load the model now, so the first real question doesn't wait for it.
 
     Ollama needs a few seconds to load a model into memory the first time.
     Online models don't need this.
+    Returns False if the model can't be reached.
     """
     if config.LLM_PROVIDER != "ollama":
-        return
+        return True
     try:
         chosen_llm().invoke("hi")
+        return True
     except Exception as error:
         print(f"[llm] warm up failed: {error}")
+        log.warning("the LLM warm up failed: %s", error)
+        return False
 
 
 # Run this file on its own to test the LLM: it prints each sentence as it arrives.

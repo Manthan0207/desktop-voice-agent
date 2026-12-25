@@ -3,6 +3,12 @@
     uv run assistant.py          talk to it
     uv run assistant.py --type   type instead of talking (it still answers out loud)
 
+With no terminal window (this is how "Start with Windows" in the tray menu runs it):
+
+    .venv\\Scripts\\pythonw.exe assistant.py
+
+While it runs, its face is in the tray, next to the clock (see tray.py).
+
 How it works:
   1. Sleep: wait until someone says "homeboy".
   2. Wake up: answer questions, one after another.
@@ -20,7 +26,7 @@ import threading
 import time
 import winsound
 
-from homeboy import config
+from homeboy import config, startup, status
 from homeboy.barge_in import RATE
 from homeboy.interrupt import clear_interrupts, user_interrupted
 from homeboy.llm import stream_reply, warm_up
@@ -30,6 +36,7 @@ from homeboy.speaker import Speaker
 from homeboy.stt import calibrate, listen, transcribe
 from homeboy.tools import TOOLS, apps, must_ask_first, reminders
 from homeboy.tools.base import Result
+from homeboy.tray import Tray
 
 log = logging.getLogger("homeboy")
 
@@ -45,11 +52,16 @@ def load_offline_detector():
         return WakeWordDetector()
     except Exception as error:
         print(f"[wake] offline wake word is off ({error}). Using Google to hear it.")
+        log.warning("offline wake word is off (%s), using Google to hear it", error)
         return None
 
 
-def beep_in_background() -> None:
-    """Beep without waiting for it to finish, so the mic keeps recording meanwhile."""
+def show_it_woke_up() -> None:
+    """The wake word was heard: beep, and open the eyes of the tray icon.
+
+    It doesn't wait for the beep to finish, so the mic keeps recording meanwhile.
+    """
+    status.doing = "listening"
     threading.Thread(target=winsound.Beep, args=(880, 120), daemon=True).start()
 
 
@@ -64,18 +76,20 @@ def question_in(recording: bytes) -> str:
     return after_wake_word if after_wake_word is not None else heard
 
 
-def wait_for_wake_word(detector) -> str:
+def wait_for_wake_word(detector) -> str | None:
     """Sleep until someone says the wake word.
 
-    Returns whatever they said after the wake word ("" if nothing).
+    Returns whatever they said after the wake word ("" if nothing),
+    or None if the mic was muted meanwhile.
     """
     # Offline detector: it beeps the moment it hears the wake word, and records
     # what's said with it ("homeboy, what time is it" in one breath works).
     if detector is not None:
-        return question_in(detector.wait(on_heard=beep_in_background))
+        recording = detector.wait(on_heard=show_it_woke_up)
+        return None if status.muted.is_set() or recording is None else question_in(recording)
 
     # Google: transcribe everything we hear and look for "homeboy" in it.
-    while True:
+    while not status.muted.is_set():
         heard = listen(wait_seconds=None, max_seconds=6)
         if not heard:
             continue
@@ -84,6 +98,15 @@ def wait_for_wake_word(detector) -> str:
         if after_wake_word is not None:
             return after_wake_word
         # They said something, but not to us. Keep sleeping.
+    return None
+
+
+def wait_until_unmuted(speaker: Speaker) -> None:
+    """The mic is muted: close it, and wait. Reminders are still said."""
+    speaker.set_mic(False)
+    while status.muted.is_set():
+        time.sleep(0.1)
+    speaker.set_mic(True)
 
 
 class ReminderBell:
@@ -208,7 +231,7 @@ def answer_out_loud(history: list[tuple[str, str]], speaker: Speaker,
 def what_they_said(speaker: Speaker) -> str:
     """After the user talked over Homeboy: turn their words into text."""
     audio = speaker.get_interruption()  # waits until they finish talking
-    if audio is None:
+    if not audio:
         return ""
     said = transcribe(audio, RATE)
 
@@ -388,6 +411,31 @@ def main() -> None:
     for noisy in ("httpx", "httpx2"):  # skip a line for every web request the LLM makes
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
+    if not typing and startup.already_running():
+        print("Homeboy is already running: look for its face next to the clock.")
+        log.info("another Homeboy is already running, so this one stops")
+        return
+
+    if typing:  # for testing, in the terminal: no tray icon
+        run(typing=True)
+        return
+
+    tray = Tray()
+    tray.start()
+    try:
+        run(tray=tray)
+    except Exception:
+        # Without a terminal window, the log and a notification are the only signs.
+        log.exception("Homeboy stopped because of an error")
+        tray.notify("I had to stop because of an error. It's in homeboy.log.")
+        time.sleep(6)  # the notification disappears together with the icon
+        raise
+    finally:
+        tray.stop()
+
+
+def run(typing: bool = False, tray: Tray | None = None) -> None:
+    """Get everything ready, then sleep, wake up and talk until the program is closed."""
     detector = None if typing else load_offline_detector()
     wake_word = config.WAKE_WORD
 
@@ -400,7 +448,12 @@ def main() -> None:
 
     def hear_voice(wait_seconds=5, max_seconds=10):
         bell.ring()  # first say any reminders that came due
-        return hear_by_voice(wait_seconds, max_seconds)
+        if status.muted.is_set():
+            return None  # like silence: the conversation ends
+        status.doing = "listening"
+        heard = hear_by_voice(wait_seconds, max_seconds)
+        status.doing = "thinking"
+        return heard
 
     def hear_typed(wait_seconds=None, max_seconds=None):
         bell.ring()
@@ -412,7 +465,9 @@ def main() -> None:
 
     apps.start_loading_app_list()  # in the background, so "open X" is ready
     calibrate()  # measure room noise once, so the first question isn't cut off
-    warm_up()    # load the LLM now, so the first answer is fast
+    brain_works = warm_up()  # load the LLM now, so the first answer is fast
+    if tray and not brain_works:
+        tray.notify("I can't reach my brain. Is Ollama running?")
 
     if typing:
         print("Homeboy is running in typing mode. Type a question, Ctrl+C to quit.")
@@ -429,13 +484,19 @@ def main() -> None:
                     continue
 
                 # While asleep, reminders can be said right away.
+                status.doing = "sleeping"
                 bell.ring()
                 bell.safe_now.set()
                 try:
+                    if status.muted.is_set():
+                        wait_until_unmuted(speaker)
                     question = wait_for_wake_word(detector)
                 finally:
                     bell.quiet_from_now()
+                if question is None:
+                    continue  # the mic was muted
                 print("(woke up)")
+                status.doing = "thinking"
                 # The offline detector already beeped, so no spoken greeting needed.
                 have_conversation(history, question, speaker, wake_word,
                                   greet=detector is None, hear=hear_voice)
