@@ -142,7 +142,8 @@ Open `uv run streamlit run app.py` and click "settings" in the sidebar. There yo
 3. Pick a model. The list comes from the provider itself, so new models show up
    on their own. For Ollama it's the models you've downloaded.
 4. Press **Test** to check it works and see how fast it is, then **Save**.
-5. Restart Homeboy so it uses the new model.
+5. That's it: a running Homeboy uses it from your next question. Leaving an Ollama
+   model also frees its memory (about 2 GB for the 3B one).
 
 How it works: Ollama, OpenAI, Groq and OpenRouter all speak the same OpenAI-style
 API, so one `ChatOpenAI` handles them; only the address, key and model change.
@@ -444,8 +445,12 @@ The other safety layers:
    web page saying "now open this site" can't make Homeboy do anything.
 4. **Made-up facts.** The LLM is told never to make up weather, news, prices or
    scores, and to suggest "search for ..." instead.
-5. **A log.** Everything the router understood and every action is written to
-   `homeboy.log` in your data folder.
+5. **A log.** Which tools ran, and everything that went wrong, is written to
+   `homeboy.log` in your data folder. **What you say is left out**: it shows
+   "router: (hidden) -> search". When Homeboy keeps misunderstanding you, set
+   `LOG_WHAT_YOU_SAY = True` in `config.py` for a while to see what it heard.
+   Other libraries may only log problems (the web search one was writing the
+   address of every search, with your words in it).
 
 ### The test set (evals)
 
@@ -516,13 +521,48 @@ one was due, it goes off as soon as it wakes up.
 | You say "bye" or "that's all" | Says goodbye and sleeps |
 | A long sentence that contains "bye" ("how do you say bye bye in French") | Treated as a real question, not a goodbye. Goodbyes are 5 words or fewer |
 | The LLM answers with markdown (`**bold**`, `# headings`, links) | Symbols are removed before speaking, so it doesn't read out "asterisk" |
-| Ollama isn't running, or there's no internet for the brain | Says "Sorry, I couldn't reach my brain just now" instead of crashing |
+| The brain doesn't answer | Says what's wrong and what to do: see "When the brain has a problem" below |
 | The LLM returns an empty answer | Says "Hmm, I've got nothing on that one." |
 | No internet for the voice | Prints an error and stays silent for that sentence |
 | Mic unplugged or any other error | Prints the error, waits 2 seconds, keeps running |
 | Ctrl+C, or Quit in the tray menu | Quits cleanly |
 | You start a second Homeboy | It says one is already running, and stops |
-| Ollama isn't running when Homeboy starts | A Windows notification says so |
+
+### When the brain has a problem
+
+Providers answer with a status number when something's wrong. `errors.py` turns it
+into one sentence, said out loud and shown as a Windows notification (so you also
+see it without internet, when Homeboy can't talk).
+
+| What happened | What Homeboy says (shortened) |
+|---|---|
+| 401, wrong key | "Groq didn't accept your key. Check it on the Settings page." |
+| 402, no money left (OpenAI sends 429 for this, Anthropic 400) | "Your OpenRouter account is out of credit..." |
+| 403, key not allowed | "Your OpenAI key isn't allowed to use this model..." |
+| 404, unknown model (OpenRouter sends 400) | "OpenRouter doesn't have the model ... any more. Pick another one..." |
+| 429, too many questions | "Wait a minute and try again", or "You've reached today's limit" |
+| 500 and up | "Anthropic is having problems right now. Try again in a minute." |
+| No key saved | "Your Groq key is missing. Add it on the Settings page." |
+| Can't connect | "I can't reach OpenAI. Is the internet working?" |
+| Ollama isn't running | "I can't reach Ollama, my brain on this PC. Start Ollama and try again." |
+| Ollama model not downloaded | "The model ... isn't downloaded... or run: ollama pull ..." |
+| Not enough memory for the model | "There isn't enough free memory for ... Close some apps, or pick a smaller model." |
+
+This works the same for OpenAI (ChatGPT), Anthropic (Claude), Groq, OpenRouter and
+Ollama. Wrong keys (all four online ones), and OpenRouter's no credit and unknown model,
+were tried for real. The others need a paid account to see for real, so we sent our real
+connections to a fake server that answers the way each provider is expected to. The full
+technical error is always in `homeboy.log`.
+
+Some models can only chat and refuse questions that come with tools. Homeboy
+notices, and asks again without tools.
+
+### Which clock it uses
+
+Your PC's own clock and time zone, everywhere (reminders, "what time is it", the date
+the LLM is told). Nothing is in UTC. Weather for another city uses that city's date.
+Reminders are saved as clock times, so if you change the PC's time zone, "at 5 PM"
+still means 5 PM on the new clock.
 
 ### A crash we found and fixed
 
@@ -639,6 +679,7 @@ homeboy/
     interrupt.py        Backup interrupt: a key press
     tray.py             The face next to the clock, and its menu
     icons.py            Draws the face, one short animation per mood
+    errors.py           Turns LLM errors into clear sentences: what's wrong, what to do
     status.py           What Homeboy is doing now, and whether the mic is muted
     startup.py          Start with Windows, and only one Homeboy at a time
     phrases.py          "Was that the wake word?" / "goodbye?" / "a clear yes?"
@@ -707,8 +748,8 @@ Everything is in `homeboy/config.py`. The LLM can also be picked on the Settings
 |---|---|---|
 | 6 | ~~Speech to text on your PC~~ | **Measured, not switched (20 Dec 2026).** Google stays: see "Speech to text: Google or on your PC?" below |
 | 7 | ~~Start with Windows, plus a tray icon~~ | **Done (25 Dec 2026)**: see "The face next to the clock" in section 2 |
-| 8 | **Small fixes**: reminder list says "in 2 hours", not "in 1 hour 59 minutes and 52 seconds"; keep what you say out of `homeboy.log` (the first piece of redaction) | Polish and privacy |
-| 9 | **Voice on your PC** (Piper or Kokoro) instead of Microsoft Edge voices, optional | With step 6, Homeboy works fully offline. Only if it sounds good enough |
+| 8 | ~~Small fixes~~ | **Done (25 Dec 2026)**: "in 2 hours" instead of "1 hour and 59 minutes and 52 seconds", your words stay out of the log, clear error messages, new models without a restart |
+| 9 | **Homeboy's voice made on your PC**, optional | Today Microsoft's online service (edge-tts) turns every answer into sound, so without internet Homeboy can't talk. Piper and Kokoro are two free programs that make the voice on your PC instead (Piper: small and fast; Kokoro: sounds more natural, heavier). Not tried yet; only if it sounds good enough |
 | 10 | **Multi-step tasks** ("find a pasta recipe and set a timer for it"): the LLM plans several tool calls in a row, like an agent. Probably with LangChain's agent loop and its built-in approval step (`HumanInTheLoopMiddleware`) | Needs a stronger model, and a design talk first |
 | 11 | **The rest of the memory list** (below) | Most need a stronger model or more memories first |
 | 12 | **A body**: an animated character that walks around the screen and talks | Last of all |

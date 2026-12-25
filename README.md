@@ -28,7 +28,10 @@ To run it without a terminal window: `.venv\Scripts\pythonw.exe assistant.py`
 To use a different model, open the **Settings** page (from the tray menu, or
 `uv run streamlit run app.py`, then "settings" in the sidebar). You can pick any Ollama model you've downloaded, or an
 online one from OpenAI, Anthropic, Groq or OpenRouter with your own API key.
-Restart Homeboy after saving.
+A running Homeboy uses the new model from your next question, no restart needed.
+
+If something's wrong (a wrong key, a limit reached, no credit, Ollama not running, no internet),
+Homeboy tells you what it is and what to do, out loud and as a Windows notification.
 
 Your settings, reminders, memories, API keys and the log are kept in your own data folder, not in the project:
 `C:\Users\<you>\AppData\Roaming\Homeboy` (set `HOMEBOY_DATA_DIR` to use another folder).
@@ -80,6 +83,7 @@ homeboy/
     interrupt.py    Backup interrupt: a key press
     tray.py         The face next to the clock, and its menu
     icons.py        Draws the face: sleeping, listening, thinking, talking, muted
+    errors.py       Turns LLM errors into clear sentences ("Your Groq key is missing...")
     status.py       What Homeboy is doing right now, and whether the mic is muted
     startup.py      Start with Windows, and only one Homeboy at a time
     llm.py          The brain: streams the LLM's answer sentence by sentence (Ollama, OpenAI, Anthropic, Groq, OpenRouter)
@@ -134,8 +138,10 @@ In order (details in [the guide](docs/HOW_IT_WORKS.md#whats-next-in-order)):
    ("Ahmedabad" → "a metabod"). Later: a local model as the offline fallback, and "hotwords"
    to help with names. Details in [the guide](docs/HOW_IT_WORKS.md#speech-to-text-google-or-on-your-pc).
 2. ~~Start with Windows, plus a tray icon~~: done.
-3. **Small fixes**: rounder times in the reminder list; keep what you say out of the log.
-4. **Voice on your PC** (Piper or Kokoro), optional: with step 1, Homeboy works fully offline.
+3. ~~Small fixes~~: done (rounder reminder times, private log, clear error messages, switching
+   models without a restart).
+4. **Homeboy's voice made on your PC**, optional. Today Microsoft's online service makes the voice,
+   so without internet Homeboy can't talk. Piper and Kokoro are free programs that do it offline.
 5. **Multi-step tasks** ("find a recipe and set a timer for it"): an agent that plans several
    tool calls, each risky one approved by you. Needs a stronger model and a design talk first.
 6. **The rest of the memory list** (below).
