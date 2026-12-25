@@ -32,7 +32,7 @@ import psycopg
 from homeboy import chats, config, startup, status, storage
 from homeboy.barge_in import RATE
 from homeboy.interrupt import clear_interrupts, user_interrupted
-from homeboy.llm import ask_in_background, chat_size, room_for_chat, stream_reply, warm_up
+from homeboy.llm import ask_in_background, chat_size, notes_words, room_for_chat, stream_reply, warm_up
 from homeboy.phrases import find_wake_word, is_goodbye, is_yes
 from homeboy.router import Command, tidy, understand
 from homeboy.speaker import Speaker
@@ -414,7 +414,8 @@ def have_conversation(question: str, speaker: Speaker,
             chats.save_turn(question, answer, command.tool if command else "")
             room = room_for_chat()
             if chat_size(chats.for_llm()) > room:  # too long for the LLM: make notes while you think
-                threading.Thread(target=tidy_current, args=(ask_in_background, room), daemon=True).start()
+                threading.Thread(target=tidy_current, args=(ask_in_background, room, notes_words()),
+                                 daemon=True).start()
         question = next_question
         # question is now what they said while interrupting, or "" to listen for the next one.
 
@@ -510,7 +511,8 @@ def run(typing: bool = False) -> None:
 
                 # While asleep, reminders can be said right away.
                 status.doing = "sleeping"
-                threading.Thread(target=tidy_up, args=(ask_in_background, room_for_chat()), daemon=True).start()
+                threading.Thread(target=tidy_up, args=(ask_in_background, room_for_chat(), notes_words()),
+                                 daemon=True).start()
                 bell.ring()
                 bell.safe_now.set()
                 try:

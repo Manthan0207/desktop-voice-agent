@@ -9,7 +9,7 @@ import streamlit as st
 
 from homeboy import config, storage
 from homeboy.errors import explain
-from homeboy.llm import list_models, try_model, unload_model, warm_up
+from homeboy.llm import chat_limit, context_window, list_models, notes_words, try_model, unload_model, warm_up
 
 st.set_page_config(page_title="Homeboy Settings", page_icon="⚙️")
 st.title("Settings")
@@ -91,7 +91,25 @@ if acts and saved_provider == "ollama":
     st.warning("Small local models pick the wrong command often (qwen2.5:3b: see "
                "evals/llm_tool_selection.py). Keep this off for them.")
 
-# 7. May the log contain what you say?
+# 7. Long chats
+st.subheader("Long chats")
+st.caption(f"When a chat gets too long, its older part is turned into short notes for the LLM (you still see "
+           f"every message on the History page). {saved_model} can read about {context_window():,} tokens "
+           f"(a token is about 4 letters). Homeboy lets a chat fill 70% of that, but never more than:")
+most = st.number_input("Longest chat the LLM reads (tokens)", min_value=2000, max_value=1_000_000, step=1000,
+                       value=storage.get_setting("max_chat", config.MAX_CHAT))
+st.caption("Longer means fewer notes, but slower answers and, for online models, higher costs: the whole "
+           "chat is sent with every question. Models also get less reliable with very long texts.")
+words = st.number_input("Longest notes (words)", min_value=config.NOTES_MIN_WORDS, max_value=3000, step=50,
+                        value=storage.get_setting("max_notes_words", config.MAX_NOTES_WORDS))
+if (most, words) != (storage.get_setting("max_chat", config.MAX_CHAT),
+                     storage.get_setting("max_notes_words", config.MAX_NOTES_WORDS)):
+    storage.save_setting("max_chat", int(most))
+    storage.save_setting("max_notes_words", int(words))
+    st.success("Saved.")
+st.caption(f"With {saved_model}: notes start at {chat_limit():,} tokens, and are at most {notes_words()} words.")
+
+# 8. May the log contain what you say?
 st.subheader("Log file")
 words = st.toggle("Write what I say in the log",
                   value=storage.get_setting("log_what_you_say", False))

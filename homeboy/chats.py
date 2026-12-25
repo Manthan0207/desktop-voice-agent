@@ -172,7 +172,7 @@ def notes_about(number: int, about: str = "") -> str:
              for i, m in enumerate(messages) if i in wanted]
     chat = _rows("SELECT * FROM chats WHERE number = %s", (number,))[0]
     if chat["summary"]:
-        lines.insert(0, f"Summary of the first part: {chat['summary']}")
+        lines.insert(0, f"Notes about the first part: {chat['summary']}")
     return "\n".join(lines)
 
 

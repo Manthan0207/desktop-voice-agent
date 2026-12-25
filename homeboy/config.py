@@ -119,15 +119,25 @@ def provider_name(provider: str) -> str:
 # Loading it again takes a few extra seconds, but while loaded it uses about 2.2 GB of RAM.
 OLLAMA_KEEP_ALIVE = "30m"
 
-# How much an LLM can read at once is counted in tokens (about 4 letters each), and every
-# model has its own limit. Homeboy uses that limit, but never more than this: a longer
-# text is slower, and online models charge for every token of it.
-MAX_CONTEXT = 8000
-
-# When this much of the limit is full, the older half of the chat is turned into notes.
+# How much an LLM can read at once (its "context window") is counted in tokens, about 4 letters
+# each. Every model has its own, and Homeboy looks it up. When a chat (with the instructions)
+# fills SUMMARIZE_AT of it, its older half is turned into notes. But never later than at
+# MAX_CHAT tokens: the whole chat is sent with every question, so longer is slower and costs
+# more online, and models get less reliable with very long texts. Change it on the Settings page.
 SUMMARIZE_AT = 0.7
-# If that couldn't happen yet, the oldest messages are left out from here on (the rest is for the answer).
+MAX_CHAT = 32000
+UNKNOWN_WINDOW = 8000  # for a model that doesn't say how much it can read
+
+# If the notes couldn't be made yet, the oldest messages are left out of the question at
+# FULL_AT of the window, or 20% past MAX_CHAT. The rest is for the answer.
 FULL_AT = 0.85
+
+# The notes get about this share of the chat's room, but at least NOTES_MIN_WORDS words and at
+# most MAX_NOTES_WORDS (Settings page). Longer notes would mostly keep old details that can be
+# searched for anyway ("what did you say earlier about...").
+NOTES_SHARE = 0.10
+NOTES_MIN_WORDS = 150
+MAX_NOTES_WORDS = 800
 
 # Instructions for the LLM. {now} is replaced with the current date and time.
 SYSTEM_PROMPT = """You are Homeboy, a friendly voice assistant running on the user's Windows PC.

@@ -145,6 +145,10 @@ Open `uv run streamlit run app.py` and click "settings" in the sidebar. There yo
 5. That's it: a running Homeboy uses it from your next question. Leaving an Ollama
    model also frees its memory (about 2 GB for the 3B one).
 
+Under "Long chats" you can change when a chat's older part becomes notes (at most 32,000 tokens
+at first) and how long those notes may be (800 words). The page shows what that means for your
+model. Why these numbers: see "Chats" in section 7.
+
 How it works: Ollama, OpenAI, Groq and OpenRouter all speak the same OpenAI-style
 API, so one `ChatOpenAI` handles them; only the address, key and model change.
 Anthropic uses `ChatAnthropic`. Both come from LangChain and work the same way,
@@ -614,37 +618,67 @@ are never changed or deleted by that:
 | You, on the History page | Every message, exactly as it was said |
 | The LLM | Notes about the older part ("- Rahul has a peanut allergy."), then the newer part word for word |
 
-**How long is too long?** That depends on the model, so Homeboy looks up its real limit
-(`context_limit` in `llm.py`) and works in tokens (about 4 letters each), not in messages:
+**How long is too long?** That depends on the model, so Homeboy looks up how much it can read
+(its *context window*, `context_window` in `llm.py`) and counts in tokens (about 4 letters each),
+not in messages:
 
-| | |
+```
+notes start at = the smaller of: 70% of the model's window, or 32,000 tokens
+notes may have = 10% of that, at least 150 and at most 800 words
+```
+
+| Model | Window | Notes start at | Notes may have |
+|---|---|---|---|
+| qwen2.5:3b in Ollama | 4,096 | 2,867 tokens | 215 words |
+| A model that reads 128,000 | 128,000 | 32,000 tokens | 800 words |
+| A model that reads 1,000,000 | 1,000,000 | 32,000 tokens | 800 words |
+
+Both 32,000 and 800 can be changed on the Settings page ("Long chats"). The instructions and the
+list of tools count too: on qwen2.5:3b they take about 1,150 tokens, which leaves room for about
+20 to 30 short voice messages word for word.
+
+**Why these numbers** (decided 26 Dec 2026):
+
+| Decision | Why |
 |---|---|
-| The limit | What the model can read: Ollama says how it loaded the model (4,096 on a normal PC, though qwen2.5:3b could do 32,768), OpenRouter and Groq list it, LangChain knows it for OpenAI and Anthropic. Never more than our own `MAX_CONTEXT` (8,000): longer is slower, and online models charge for every token |
-| 70% full (`SUMMARIZE_AT`) | The older half is turned into notes. Instructions and tools count too |
-| 85% full (`FULL_AT`) | If that couldn't happen yet, the oldest messages are left out of the question. The rest is for the answer |
+| Use the model's own window, not a number of messages | Models differ a lot: 4,096 to over a million tokens. A fixed "20 messages" was much too little for big models and could still be too much for a small one. Cursor, Gemini CLI and Codex also go by the model's window |
+| 70% of it | Room is needed for the answer and for the notes themselves. Others pick between 50% ([Gemini CLI](https://raw.githubusercontent.com/google-gemini/gemini-cli/main/packages/core/src/context/chatCompressionService.ts)) and about 90% (Codex) |
+| But never more than 32,000 | The whole chat is sent with every question, so a longer one is slower and, online, costs more each time: about 13 cents a question at 32,000 tokens with Claude Opus 5.5, about $4 at a million. And [models get less reliable with very long texts](https://research.trychroma.com/context-rot), even within their window. OpenAI calls [20,000 to 32,000 typical for voice apps](https://developers.openai.com/cookbook/examples/context_summarization_with_realtime_api). Coding tools use much more ([Claude: 150,000](https://platform.claude.com/docs/en/build-with-claude/compaction.md)), but they work with big files |
+| Keep the newer half word for word | Gemini CLI keeps the newest 30%, LangChain the newest 20 messages. The newest part matters most, and it doesn't have to go through the LLM |
+| Notes get 10%, at most 800 words | Without a size, notes grow with the chat, since the LLM tries to keep every fact. When they're too long, the next round tells the LLM to shorten them (`TOO_LONG`): leave out what's finished or no longer true. Longer notes would mostly keep old details, and those can be found anyway ("what did you say earlier about...", "which hotel did you suggest last time") |
+| One short paragraph | It reads well and doesn't push the model into a shape. OpenAI's voice example does the same. We also tried a form with sections ("About:", "Decided:"...), like Gemini CLI and Factory use: with it, the 3B model kept only the last topic of a long chat. See the test below |
+| One question to the LLM, not the whole chat | It gets only the notes so far and the older half. That fits in one go, because notes start at 70% and only half is sent. Only a chat that's much too long (you switched to a smaller model) goes in parts, each saved right away. Ollama would otherwise cut off a too-long text without an error |
+
+**What notes look like** (written by qwen2.5:3b in the test):
+
+> The user has an interview at Zoho on Wednesday at 11 for a backend developer job in Python.
+> Their friend Karan works there. The user is bad at SQL joins and will prepare two projects to talk about.
 
 **How the notes are made** (`tidy_chats.py`):
 
-1. The LLM gets the notes so far and the older half, without commands like "volume up". It writes
-   the complete new notes: one short fact per line, 100 to 400 words depending on the model.
-2. That's normally one question. Only a chat that's much too long (you switched to a smaller model)
-   goes in parts, each saved right away. Ollama would otherwise cut off the text without an error.
-3. Code checks the answer. It leaves out double lines and any line with a number nobody said. If the
-   LLM copied the chat, or forgot much of the old notes, nothing is saved and it tries again later.
-4. It happens while Homeboy sleeps, or while it listens if the chat gets too long during a talk. It
-   stops the moment you ask something.
+1. The LLM gets the notes so far and the older half, without commands like "volume up".
+2. It writes the complete new notes as one short paragraph, within their size.
+3. Code checks the answer. It leaves out double lines, and any fact with a number nobody said
+   (you said "25,000", the notes say "52,000"). Only that fact goes, not the whole line or the
+   notes. Times like "6:30" aren't checked, since "half past six" may become "6:30". If the LLM
+   copied the chat, or forgot much of the old notes, nothing is saved and it tries again later.
+4. It happens while Homeboy sleeps, or while it listens if the chat gets too long during a talk.
+   It stops the moment you ask something.
 
-**What the test showed (25 Dec 2026, `evals/chat_notes.py`):** three made-up chats, 25 facts. "Kept"
-means in the notes, or still there word for word. Before this, the 3B model mostly copied the chat.
+**What the tests showed (26 Dec 2026, `evals/chat_notes.py`):** three made-up chats with 25 facts,
+each with a fact that changes, one that's said twice, and small talk. "Kept" means in the notes, or
+still there word for word. Each line is one run, so small differences can be chance.
 
-| Model | Kept | Wrong | Written twice | Per question |
+| Model, notes as | Kept | Wrong | Written twice | All three topics in one chat (`--growth`) |
 |---|---|---|---|---|
-| `qwen2.5:3b` (on this PC) | 23 of 25 | 0 | 0 | 8 s |
-| `nvidia/nemotron-3.5-lightning:free` (OpenRouter) | 25 of 25 | 0 | 0 | 45 to 111 s (free, and it thinks a lot) |
+| qwen2.5:3b, **paragraph** (what we use) | 23 of 25 | 0 | 1 | **20 of 25**, notes grew to 194 words (room for 150) |
+| qwen2.5:3b, form with sections | 21 of 25 | 1 | 2 | **5 of 25**: only the last topic was left |
+| nemotron-3.5-lightning (free, online), paragraph | 25 of 25 | 0 * | 1 | not finished (free models are slow and limited) |
 
-It's not the same every time: an earlier run with the 3B model kept 5 of 8 facts of one chat. In a
-chat of 222 messages it kept 11 of 12 facts in four parts, but still said they'd rent a scooter
-after that changed to taxis. "What did you say earlier about..." finds the exact messages.
+\* The test flagged 2, but both were right: "moved from Monday", and Dev paying 7,000 *of* 18,000.
+
+Before 25 Dec, the 3B model mostly copied the chat instead of writing notes. In a chat of 222
+messages it now kept 11 of 12 facts, but still said "rent a scooter" after that changed to taxis.
 
 What we tried and didn't keep: comparing facts by meaning to remove double ones ("Rahul can't eat
 peanuts" and "*Priya* can't eat peanuts" score the same as a real repeat), and one fact per topic
@@ -888,6 +922,19 @@ Everything is in `homeboy/config.py`. The LLM can also be picked on the Settings
 | 10 | **Multi-step tasks** ("find a pasta recipe and set a timer for it"): the LLM plans several tool calls in a row, like an agent. Probably with LangChain's agent loop and its built-in approval step (`HumanInTheLoopMiddleware`) | Needs a stronger model, and a design talk first |
 | 11 | **The rest of the memory list** (below) | Most need a stronger model or more memories first |
 | 12 | **A body**: an animated character that walks around the screen and talks | Last of all |
+
+### Known issues
+
+Things we know about and decided to leave for now:
+
+| Issue | What happens | Possible fix |
+|---|---|---|
+| **Forgotten details in long chats** | Only things you refer back to are searched ("what did you say earlier about...", "which hotel did you suggest last time"). A plain "how much was the budget?" is answered from the notes and the newer messages. If the budget isn't there any more, the LLM may say it doesn't know, or guess | In long chats, search the older messages for every question and give the best ones to the LLM, like Cursor (it can search the full history) and MemGPT (its "recall storage") do. Costs a short search per question |
+| **The number check can remove a correct fact** | The LLM works out "11,000 left" from 18,000 and 7,000. Nobody said 11,000, so that fact is left out of the notes. (Times like "6:30" are already let through.) | Count how often it happens (`evals/chat_notes.py` shows them), then decide |
+| **A wrong time or word isn't caught** | The number check doesn't check times, or words ("the train is faster") | A second question that checks the notes, with a stronger model (see above) |
+| **Notes can still lose older topics, and grow past their size** | When three topics were in one long chat, the 3B model's notes lost 5 of 25 facts, and grew to 194 words with room for 150. When they're too long, the next round asks the LLM to shorten them, but over a really long chat that's not proven yet. The check for "forgot too much" counts words, so it can't see a topic that's gone | Check that the names and numbers in the old notes are still in the new ones; test with a longer chat |
+| **A changed fact can stay** | In a test chat of 222 messages, the notes still said "rent a scooter" after it changed to taxis | Better with stronger models; the eval counts it |
+| **Window not tried with real OpenAI, Anthropic or Groq keys** | Looking up their window is tested with made-up answers only | Try it when a key is there |
 
 ### Speech to text: Google or on your PC?
 

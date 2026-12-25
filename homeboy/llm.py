@@ -149,7 +149,7 @@ def chosen_llm() -> BaseChatModel:
 # ----- How much fits (the model's context window) -----
 
 OLLAMA_LIMIT = 4096  # what Ollama uses on a normal PC, also for models that could read more
-_limits = {}         # (provider, model) -> its limit, looked up once
+_windows = {}        # (provider, model) -> its context window, looked up once
 
 
 def tokens(text: str) -> int:
@@ -157,16 +157,16 @@ def tokens(text: str) -> int:
     return len(text.encode()) // 4 + 5
 
 
-def context_limit() -> int:
-    """How many tokens the chosen model can read, but at most MAX_CONTEXT."""
+def context_window() -> int:
+    """How many tokens the chosen model can read at once."""
     provider, model = chosen_model()
     limit = None
     try:
         if provider == "ollama":  # what it's really loaded with. Not remembered: that can change
             loaded = requests.get("http://127.0.0.1:11434/api/ps", timeout=2).json()["models"]
             limit = next((m.get("context_length") for m in loaded if m["name"].startswith(model)), None) or OLLAMA_LIMIT
-        elif (provider, model) in _limits:
-            limit = _limits[provider, model]
+        elif (provider, model) in _windows:
+            limit = _windows[provider, model]
         elif provider in ("openai", "anthropic"):  # LangChain knows these
             limit = (chosen_llm().profile or {}).get("max_input_tokens")
         else:  # OpenRouter and Groq say it in their list of models
@@ -178,8 +178,21 @@ def context_limit() -> int:
         log.info("couldn't look up the limit of %s: %s", model, type(error).__name__)
         limit = OLLAMA_LIMIT if provider == "ollama" else None
     if limit and provider != "ollama":
-        _limits[provider, model] = limit
-    return min(limit or config.MAX_CONTEXT, config.MAX_CONTEXT)
+        _windows[provider, model] = limit
+    return limit or config.UNKNOWN_WINDOW
+
+
+def chat_limit() -> int:
+    """When a chat (with the instructions) gets this long, its older half becomes notes:
+    SUMMARIZE_AT of the window, but never more than MAX_CHAT (see config.py)."""
+    most = storage.get_setting("max_chat", config.MAX_CHAT)
+    return min(int(context_window() * config.SUMMARIZE_AT), most)
+
+
+def notes_words() -> int:
+    """How long the notes about a long chat may be, in words (about 3/4 of a token each)."""
+    words = int(chat_limit() * config.NOTES_SHARE * 0.75)
+    return min(max(words, config.NOTES_MIN_WORDS), storage.get_setting("max_notes_words", config.MAX_NOTES_WORDS))
 
 
 TOOLS_SIZE = tokens(json.dumps([convert_to_openai_tool(tool) for tool in LLM_TOOLS]))
@@ -188,7 +201,7 @@ TOOLS_SIZE = tokens(json.dumps([convert_to_openai_tool(tool) for tool in LLM_TOO
 def room_for_chat() -> int:
     """How many tokens a chat may have before its older half is turned into notes."""
     instructions = tokens(config.SYSTEM_PROMPT + config.TOOLS_NOTE + memory.for_the_prompt()) + TOOLS_SIZE
-    return max(500, int(context_limit() * config.SUMMARIZE_AT) - instructions)
+    return max(500, chat_limit() - instructions)
 
 
 def chat_size(history: list[tuple[str, str]]) -> int:
@@ -262,8 +275,8 @@ def build_messages(history: list[tuple[str, str]], facts: str = "", tools: bool 
         history = history[1:]
 
     # Then add the newest messages of the conversation, as many as fit.
-    room = (int(context_limit() * config.FULL_AT) - tokens(messages[0].content) - tokens(facts)
-            - (TOOLS_SIZE if tools else 0))
+    full = min(int(context_window() * config.FULL_AT), int(chat_limit() * 1.2))
+    room = full - tokens(messages[0].content) - tokens(facts) - (TOOLS_SIZE if tools else 0)
     for role, text in newest_that_fit(history, room):
         if role == "user":
             messages.append(HumanMessage(content=text))
@@ -372,7 +385,7 @@ def warm_up() -> str | None:
         llm = chosen_llm()
         if chosen_model()[0] == "ollama":
             llm.invoke("hi")
-        context_limit()  # look it up now, so the first question doesn't wait for that
+        context_window()  # look it up now, so the first question doesn't wait for that
         return None
     except Exception as error:
         return report_problem(error)
