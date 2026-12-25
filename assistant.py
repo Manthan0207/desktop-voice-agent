@@ -25,6 +25,7 @@ import queue
 import threading
 import time
 import winsound
+from logging.handlers import RotatingFileHandler
 
 from homeboy import config, startup, status, storage
 from homeboy.barge_in import RATE
@@ -35,7 +36,7 @@ from homeboy.router import Command, tidy, understand
 from homeboy.speaker import Speaker
 from homeboy.stt import calibrate, listen, transcribe
 from homeboy.tools import TOOLS, apps, must_ask_first, reminders
-from homeboy.tools.base import Result, private
+from homeboy.tools.base import Result, may_log_words, private
 from homeboy.tray import Tray
 
 log = logging.getLogger("homeboy")
@@ -246,7 +247,7 @@ def run_tool(name: str, details: dict) -> Result:
         return TOOLS[name].run(**details)
     except Exception as error:
         log.error("tool %s failed: %s", name, type(error).__name__,
-                  exc_info=config.LOG_WHAT_YOU_SAY)  # the full error may contain your words
+                  exc_info=may_log_words())  # the full error may contain your words
         print(f"[tool] {name} failed: {error}")
         return Result(say="Sorry, that didn't work.")
 
@@ -409,7 +410,9 @@ def main() -> None:
     # Write what Homeboy does (commands, tools, errors) to homeboy.log.
     # Other libraries only get to write problems: the web search one would
     # otherwise log the address of every search, with your words in it.
-    logging.basicConfig(filename=config.LOG_FILE, encoding="utf-8", level=logging.WARNING,
+    log_file = RotatingFileHandler(config.LOG_FILE, maxBytes=config.LOG_FILE_SIZE,
+                                   backupCount=config.OLD_LOG_FILES, encoding="utf-8")
+    logging.basicConfig(handlers=[log_file], level=logging.WARNING,
                         format="%(asctime)s %(levelname)s %(message)s")
     log.setLevel(logging.INFO)
 

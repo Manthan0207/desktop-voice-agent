@@ -1,4 +1,6 @@
 """Tests for the parts of assistant.py that don't need a mic or speakers. Run with:  uv run pytest"""
+import logging
+import sys
 import threading
 from datetime import datetime
 
@@ -182,3 +184,23 @@ def test_cancel_without_saying_how_many_asks_first(monkeypatch):
     command = assistant.command_from_llm({"name": "reminder_cancel", "args": {"kind": "timer"}})
     assistant.use_tool(command, [], speaker, hear=lambda **_: "no")
     assert speaker.said == ["Cancel your timers?", "Okay, I won't."]
+
+
+def test_log_files_roll_over_and_old_ones_are_deleted(monkeypatch, tmp_path):
+    root, log = logging.getLogger(), logging.getLogger("homeboy")
+    root_level, log_level = root.level, log.level
+    monkeypatch.setattr(root, "handlers", [])
+    monkeypatch.setattr(assistant.config, "LOG_FILE", tmp_path / "homeboy.log")
+    monkeypatch.setattr(assistant.config, "LOG_FILE_SIZE", 500)
+    monkeypatch.setattr(assistant, "run", lambda typing: [log.info("line %d", n) for n in range(200)])
+    monkeypatch.setattr(sys, "argv", ["assistant.py", "--type"])
+    try:
+        assistant.main()
+        assert sorted(f.name for f in tmp_path.iterdir()) == [
+            "homeboy.log", "homeboy.log.1", "homeboy.log.2", "homeboy.log.3"]
+        assert "line 199" in (tmp_path / "homeboy.log").read_text()  # the newest is in homeboy.log
+    finally:
+        for handler in root.handlers:
+            handler.close()
+        root.setLevel(root_level)
+        log.setLevel(log_level)

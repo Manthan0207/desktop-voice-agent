@@ -447,8 +447,10 @@ The other safety layers:
    scores, and to suggest "search for ..." instead.
 5. **A log.** Which tools ran, and everything that went wrong, is written to
    `homeboy.log` in your data folder. **What you say is left out**: it shows
-   "router: (hidden) -> search". When Homeboy keeps misunderstanding you, set
-   `LOG_WHAT_YOU_SAY = True` in `config.py` for a while to see what it heard.
+   "router: (hidden) -> search". When Homeboy keeps misunderstanding you, switch on
+   "Write what I say in the log" on the Settings page for a while, to see what it
+   heard. (Passwords and PINs in commands stay hidden even then.) When the file
+   reaches 1 MB a new one starts, and only the last 4 are kept.
    Other libraries may only log problems (the web search one was writing the
    address of every search, with your words in it).
 

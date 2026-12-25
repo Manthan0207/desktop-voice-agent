@@ -90,4 +90,15 @@ if acts and saved_provider == "ollama":
     st.warning("Small local models pick the wrong command often (qwen2.5:3b: see "
                "evals/llm_tool_selection.py). Keep this off for them.")
 
+# 7. May the log contain what you say?
+st.subheader("Log file")
+words = st.toggle("Write what I say in the log",
+                  value=storage.get_setting("log_what_you_say", False))
+st.caption("Off: the log only shows which commands ran and what went wrong. Switch it on for a "
+           "while when Homeboy keeps misunderstanding you, to see what it heard. It's a plain text "
+           "file on this PC, never sent anywhere. Passwords and PINs are always left out.")
+if words != storage.get_setting("log_what_you_say", False):
+    storage.save_setting("log_what_you_say", words)
+    st.success("Saved.")
+
 st.caption(f"Your settings are kept in {storage.DATA_FOLDER}")

@@ -209,8 +209,8 @@ WEBSITES = {
 # Everything Homeboy does (commands it understood, apps it opened) is written here.
 LOG_FILE = storage.DATA_FOLDER / "homeboy.log"
 
-# What you say (your questions, searches and reminders) is left out of the log.
-# Set this to True for a while when Homeboy keeps misunderstanding you: then the
-# log shows what it heard. Passwords and PINs stay hidden even then.
-LOG_WHAT_YOU_SAY = False
+# When the log file is full, a new one is started and the oldest is deleted:
+# homeboy.log (the newest), homeboy.log.1, .2 and .3. So never more than 4 MB.
+LOG_FILE_SIZE = 1_000_000  # bytes, about 10,000 lines
+OLD_LOG_FILES = 3
 

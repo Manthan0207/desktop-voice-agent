@@ -21,16 +21,9 @@ from datetime import datetime
 
 from homeboy import config, storage
 from homeboy.phrases import is_yes
-from homeboy.tools.base import Result
+from homeboy.tools.base import Result, looks_secret
 
 log = logging.getLogger("homeboy")
-
-# Words that look like a secret. We'd rather not keep those as plain text.
-SECRET = re.compile(
-    r"\b(?:passwords?|passcodes?|pins?|otps?|cvv|card numbers?|credit cards?|debit cards?|"
-    r"bank account|account numbers?|aadhaar|aadhar|pan numbers?|security code)\b|"
-    r"\d(?:[ -]?\d){11,}"  # 12 or more digits in a row, like a card number
-)
 
 # Small words that don't say what a memory is about, skipped when comparing.
 SMALL_WORDS = {"a", "an", "the", "is", "are", "am", "was", "were", "be", "my", "i", "i'm", "me",
@@ -129,10 +122,6 @@ def is_on() -> bool:
 
 
 # ----- Helpers -----
-
-def looks_secret(text: str) -> bool:
-    return bool(SECRET.search(text.lower()))
-
 
 def to_you(text: str) -> str:
     """ "my sister is priya" -> "your sister is priya" (for saying it back)."""

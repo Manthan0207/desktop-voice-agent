@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from homeboy import router
+from homeboy import router, storage
 from homeboy.tools import apps, base, pc, reminders
 
 # A fixed "now", so the time tests give the same answer every day: Wed 16 Dec 2026, 10:50 PM.
@@ -379,5 +379,12 @@ def test_your_words_stay_out_of_the_log(caplog, monkeypatch):
     assert "zebra" not in log
     assert "reminder_set" in log and "reminder due" in log  # but it still shows what happened
 
-    monkeypatch.setattr(base.config, "LOG_WHAT_YOU_SAY", True)  # switched on to find a problem
-    assert "zebra" in use_it()
+    storage.save_setting("log_what_you_say", True)  # the switch on the Settings page
+    try:
+        assert "zebra" in use_it()
+        caplog.clear()
+        router.understand("remind me in 10 minutes that my pin is 4821")
+        base.act("say my pin is 4821", lambda: None)  # secrets stay out even then
+        assert "4821" not in caplog.text
+    finally:
+        storage.save_setting("log_what_you_say", False)
