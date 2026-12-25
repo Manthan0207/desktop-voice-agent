@@ -1,11 +1,12 @@
-"""Housekeeping for chats, done while Homeboy sleeps: titles and summaries.
+"""Housekeeping for chats, done while Homeboy sleeps: titles, summaries, and learning
+what new messages mean (for the search).
 
 It uses the LLM, which is slow on a small PC, so it never runs during a conversation,
 and it stops the moment you wake Homeboy up (then it tries again next time).
 """
 import threading
 
-from homeboy import chats, config, storage
+from homeboy import chat_search, chats, config
 
 KEEP_WORD_FOR_WORD = 10  # the newest messages the LLM still gets exactly as they were said
 
@@ -39,6 +40,7 @@ def tidy_up(ask) -> None:
             if title is None:
                 return
             chats.set_title(chat["number"], clean_title(title) or "Chat")
+        chat_search.learn_new_messages()  # so they can be found by meaning
         for chat in chats.all_chats()[:3]:
             if not summarize(chat, ask):
                 return

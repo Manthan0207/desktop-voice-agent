@@ -27,6 +27,8 @@ import time
 import winsound
 from logging.handlers import RotatingFileHandler
 
+import psycopg
+
 from homeboy import chats, config, startup, status, storage
 from homeboy.barge_in import RATE
 from homeboy.interrupt import clear_interrupts, user_interrupted
@@ -431,17 +433,21 @@ def main() -> None:
         return
 
     if typing:  # for testing, in the terminal: no tray icon
+        storage.wait_until_ready()
         run(typing=True)
         return
 
     tray = Tray()
     tray.start()
     try:
+        storage.wait_until_ready()
         run()
-    except Exception:
+    except Exception as error:
         # Without a terminal window, the log and a notification are the only signs.
         log.exception("Homeboy stopped because of an error")
-        tray.notify("I had to stop because of an error. It's in homeboy.log.")
+        # A RuntimeError is one of our own, clear messages ("Is PostgreSQL running?").
+        tray.notify(str(error) if isinstance(error, RuntimeError) else
+                    "I had to stop because of an error. It's in homeboy.log.")
         time.sleep(6)  # the notification disappears together with the icon
         raise
     finally:
@@ -523,6 +529,8 @@ def run(typing: bool = False) -> None:
                 # A mic or internet hiccup shouldn't kill Homeboy. Log it and keep going.
                 print(f"[error] {error}")
                 log.exception("error in the main loop")
+                if isinstance(error, psycopg.OperationalError):
+                    status.problem = "I can't reach my database. Is PostgreSQL running?"
                 time.sleep(2)
     finally:
         if detector is not None:

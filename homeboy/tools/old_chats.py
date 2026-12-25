@@ -10,6 +10,7 @@ import re
 from datetime import datetime, timedelta
 
 from homeboy import chats
+from homeboy.phrases import is_yes
 from homeboy.tools.base import Result
 
 # "yesterday" -> from how many days ago, until how many days ago.
@@ -47,7 +48,7 @@ def find_chat(about: str = "", when: str = "", tell: bool = True, answer: str | 
         what = f" about {about}" if about else ""
         return Result(say=f"I couldn't find a chat{what}{' from ' + when if when else ''}.{off}")
 
-    if len(found) == 1:
+    if len(found) == 1 and found[0]["sure"]:
         return _open(found[0], about, tell)
 
     options = found[:3]
@@ -55,6 +56,9 @@ def find_chat(about: str = "", when: str = "", tell: bool = True, answer: str | 
         chosen = _which_one(answer, options)
         return _open(chosen, about, tell) if chosen else Result(say="Okay, never mind.")
 
+    if len(options) == 1:  # it might be this one, but we're not sure
+        return Result(say=f"I'm not sure. Do you mean {options[0]['title']}, {_day(options[0]['last_used'])}?",
+                      needs_answer=True)
     names = [f"{chat['title']}, {_day(chat['last_used'])}" for chat in options]
     more = f"I found {len(found)}. The latest are: " if len(found) > 3 else f"I found {len(found)}: "
     return Result(say=more + "; ".join(names[:-1]) + "; and " + names[-1] + ". Which one?",
@@ -80,6 +84,8 @@ def _which_one(answer: str, options: list[dict]) -> dict | None:
     words = re.findall(r"\w+", answer.lower())
     if not words or words[0] in ("no", "none", "neither"):
         return None
+    if len(options) == 1:  # "Do you mean Goa trip plan?"
+        return options[0] if is_yes(answer) else None
 
     # The option that shares the most words with the answer. This goes first:
     # in "the goa one", "one" isn't a number.
@@ -99,9 +105,8 @@ def _which_one(answer: str, options: list[dict]) -> dict | None:
     return None
 
 
-def _day(moment: str) -> str:
+def _day(moment: datetime) -> str:
     """ "today", "yesterday", "on Tuesday" or "on 3 December" """
-    moment = datetime.fromisoformat(moment)
     days = (datetime.now().date() - moment.date()).days
     if days < 2:
         return "yesterday" if days == 1 else "today"

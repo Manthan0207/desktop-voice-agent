@@ -9,7 +9,6 @@ from homeboy.tools import memory
 def empty_memory():
     """Every test starts with no memories, no history, and memory switched on."""
     with storage.database() as db:
-        memory._open_tables(db)
         db.execute("DELETE FROM memories")
         db.execute("DELETE FROM memory_history")
     storage.save_setting("memory_on", True)
@@ -57,7 +56,7 @@ def test_similar_fact_asks_before_replacing():
     # The old version is kept in the history table.
     with storage.database() as db:
         assert db.execute("SELECT text, why FROM memory_history").fetchall() == [
-            ("my wifi network is homenet", "changed")]
+            {"text": "my wifi network is homenet", "why": "changed"}]
 
 
 def test_saying_no_keeps_the_old_fact():

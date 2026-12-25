@@ -3,10 +3,9 @@
     uv run streamlit run app.py      (then click "history" in the sidebar)
 
 You see what Homeboy heard, which tool it used, and what it answered. Everything
-is in the database in your data folder (see homeboy/chats.py).
+is in your own database (see homeboy/chats.py).
 """
 import re
-from datetime import datetime
 
 import streamlit as st
 
@@ -49,7 +48,7 @@ if not found:
 show = st.session_state.get("show", SHOW)
 for chat in found[:show]:
     messages = chats.messages_of(chat["number"])
-    used = datetime.fromisoformat(chat["last_used"]).strftime("%a %d %b %Y, %I:%M %p")
+    used = chat["last_used"].strftime("%a %d %b %Y, %I:%M %p")
     title = re.sub(r"[^\w\s.,'?-]", "", chat["title"])  # no links or formatting in the heading
     with st.expander(f"**{title}** · {used} · {len(messages)} messages"):
         for message in messages:

@@ -33,7 +33,6 @@ def test_saved_setting_comes_back(data_folder):
     storage.save_setting("numbers", [1, 2, 3])
     assert storage.get_setting("llm_model") == "llama3.2:3b"
     assert storage.get_setting("numbers") == [1, 2, 3]
-    assert (data_folder / "homeboy.db").exists()
 
 
 def test_key_goes_in_env_file_not_in_database(data_folder, monkeypatch):
@@ -41,7 +40,8 @@ def test_key_goes_in_env_file_not_in_database(data_folder, monkeypatch):
     storage.save_setting("llm_provider", "openai")
     storage.save_key("OPENAI_API_KEY", "sk-test-1234abcd")
     assert "sk-test-1234abcd" in (data_folder / ".env").read_text()
-    assert b"sk-test-1234abcd" not in (data_folder / "homeboy.db").read_bytes()
+    with storage.database() as db:
+        assert "sk-test-1234abcd" not in str(db.execute("SELECT * FROM settings").fetchall())
     assert os.environ["OPENAI_API_KEY"] == "sk-test-1234abcd"  # works without a restart
 
 

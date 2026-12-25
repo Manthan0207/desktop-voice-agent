@@ -3,10 +3,8 @@
     uv run streamlit run app.py      (then click "memory" in the sidebar)
 
 Same data as the voice commands ("remember that...", "forget that..."): the
-memories table in your data folder (see homeboy/tools/memory.py).
+memories table in your database (see homeboy/tools/memory.py).
 """
-from datetime import datetime
-
 import streamlit as st
 
 from homeboy import config, storage
@@ -36,7 +34,7 @@ if not memories:
 # One row per memory: its text (edit it in place), when and how it was saved, and buttons.
 for m in memories:
     text_box, save_box, forget_box = st.columns([6, 1, 1], vertical_alignment="bottom")
-    made = datetime.fromisoformat(m["made"]).strftime("%d %b %Y")
+    made = m["made"].strftime("%d %b %Y")
     new_text = text_box.text_input(f"From {m['source']}, {made}", m["text"], key=f"memory{m['number']}")
     if save_box.button("Save", key=f"save{m['number']}", disabled=new_text.strip() == m["text"]):
         memory.change(m["number"], new_text.strip(), "settings")

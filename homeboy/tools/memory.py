@@ -37,83 +37,64 @@ TO_YOU = {"i": "you", "i'm": "you're", "im": "you're", "i've": "you've", "i'd": 
 
 # ----- The database -----
 
-def _open_tables(db) -> None:
-    # AUTOINCREMENT: a number is never used twice, so a forgotten memory can come back with its own.
-    db.execute("""CREATE TABLE IF NOT EXISTS memories (
-        number INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT, source TEXT, made TEXT, changed TEXT)""")
-    # Old versions: copied here before a memory is changed or forgotten.
-    db.execute("""CREATE TABLE IF NOT EXISTS memory_history (
-        memory_number INTEGER, text TEXT, source TEXT, made TEXT, changed TEXT,
-        ended TEXT, why TEXT)""")
-
-
 def all_memories() -> list[dict]:
     """Every memory, oldest first: [{"number", "text", "source", "made", "changed"}, ...]"""
     with storage.database() as db:
-        _open_tables(db)
-        rows = db.execute("SELECT number, text, source, made, changed FROM memories ORDER BY number").fetchall()
-    return [dict(zip(("number", "text", "source", "made", "changed"), row)) for row in rows]
+        return db.execute("SELECT number, text, source, made, changed FROM memories ORDER BY number").fetchall()
 
 
 def add(text: str, source: str) -> None:
     """Save a new memory. source: "voice" or "settings"."""
-    now = datetime.now().isoformat(timespec="seconds")
+    now = datetime.now()
     with storage.database() as db:
-        _open_tables(db)
-        db.execute("INSERT INTO memories (text, source, made, changed) VALUES (?, ?, ?, ?)",
+        db.execute("INSERT INTO memories (text, source, made, changed) VALUES (%s, %s, %s, %s)",
                    (text, source, now, now))
     log.info("memory: saved one (from %s)", source)  # not the text: the log should stay boring
 
 
 def _keep_old_version(db, number: int, why: str) -> None:
     db.execute("""INSERT INTO memory_history (memory_number, text, source, made, changed, ended, why)
-                  SELECT number, text, source, made, changed, ?, ? FROM memories WHERE number = ?""",
-               (datetime.now().isoformat(timespec="seconds"), why, number))
+                  SELECT number, text, source, made, changed, %s, %s FROM memories WHERE number = %s""",
+               (datetime.now(), why, number))
 
 
 def change(number: int, text: str, source: str) -> None:
     """Change a memory's text. The old text goes to the history table."""
     with storage.database() as db:
-        _open_tables(db)
         _keep_old_version(db, number, "changed")
-        db.execute("UPDATE memories SET text = ?, source = ?, changed = ? WHERE number = ?",
-                   (text, source, datetime.now().isoformat(timespec="seconds"), number))
+        db.execute("UPDATE memories SET text = %s, source = %s, changed = %s WHERE number = %s",
+                   (text, source, datetime.now(), number))
 
 
 def forget(number: int) -> None:
     """Forget one memory. It goes to the history table, so it can be brought back."""
     with storage.database() as db:
-        _open_tables(db)
         _keep_old_version(db, number, "forgotten")
-        db.execute("DELETE FROM memories WHERE number = ?", (number,))
+        db.execute("DELETE FROM memories WHERE number = %s", (number,))
 
 
 def forget_all() -> None:
     with storage.database() as db:
-        _open_tables(db)
-        for (number,) in db.execute("SELECT number FROM memories").fetchall():
-            _keep_old_version(db, number, "forgotten")
+        for row in db.execute("SELECT number FROM memories").fetchall():
+            _keep_old_version(db, row["number"], "forgotten")
         db.execute("DELETE FROM memories")
 
 
 def forgotten() -> list[dict]:
     """Forgotten memories that can be brought back, newest first."""
     with storage.database() as db:
-        _open_tables(db)
-        rows = db.execute("""SELECT memory_number, text, ended FROM memory_history
+        return db.execute("""SELECT memory_number AS number, text, ended FROM memory_history
                              WHERE why = 'forgotten' ORDER BY ended DESC""").fetchall()
-    return [dict(zip(("number", "text", "ended"), row)) for row in rows]
 
 
 def bring_back(number: int) -> None:
     """Undo forgetting: the memory comes back with its old number, source and dates."""
     with storage.database() as db:
-        _open_tables(db)
         db.execute("""INSERT INTO memories (number, text, source, made, changed)
                       SELECT memory_number, text, source, made, changed FROM memory_history
-                      WHERE memory_number = ? AND why = 'forgotten' ORDER BY ended DESC LIMIT 1""",
+                      WHERE memory_number = %s AND why = 'forgotten' ORDER BY ended DESC LIMIT 1""",
                    (number,))
-        db.execute("DELETE FROM memory_history WHERE memory_number = ? AND why = 'forgotten'", (number,))
+        db.execute("DELETE FROM memory_history WHERE memory_number = %s AND why = 'forgotten'", (number,))
 
 
 def is_on() -> bool:
@@ -245,5 +226,5 @@ def for_the_prompt() -> str:
     memories = all_memories()[-config.MAX_MEMORIES:]
     if not memories:
         return ""
-    lines = [f'- "{m["text"]}" ({datetime.fromisoformat(m["changed"]):%d %b %Y})' for m in memories]
+    lines = [f'- "{m["text"]}" ({m["changed"]:%d %b %Y})' for m in memories]
     return MEMORY_NOTE.format(facts="\n".join(lines))

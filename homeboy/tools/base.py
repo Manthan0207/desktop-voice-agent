@@ -8,6 +8,8 @@ import logging
 import re
 from dataclasses import dataclass
 
+import psycopg
+
 from homeboy import storage
 
 log = logging.getLogger("homeboy")
@@ -47,7 +49,10 @@ def looks_secret(text: str) -> bool:
 
 def may_log_words() -> bool:
     """Did the user allow their words in the log? A switch on the Settings page, off at first."""
-    return storage.get_setting("log_what_you_say", False)
+    try:
+        return storage.get_setting("log_what_you_say", False)
+    except psycopg.Error:
+        return False  # we can't ask the database, so no
 
 
 def private(words) -> str:

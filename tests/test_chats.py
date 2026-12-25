@@ -1,15 +1,18 @@
 """Tests for saved chats: threads, finding old ones, summaries. They use a temporary data folder."""
 from datetime import datetime, timedelta
 
+import numpy as np
 import pytest
 
-from homeboy import chats, config, llm, status, storage
+from homeboy import chat_search, chats, config, llm, status, storage
 from homeboy.tidy_chats import clean_title, tidy_up
 from homeboy.tools import old_chats
 
 
 @pytest.fixture(autouse=True)
-def no_chats():
+def no_chats(monkeypatch):
+    # No Ollama in the tests: search by words only (what Homeboy does without the model too).
+    monkeypatch.setattr(chat_search, "_numbers_for", lambda texts: None)
     chats.delete([chat["number"] for chat in chats.all_chats()])
     storage.save_setting("history_on", True)
     storage.save_setting("keep_chats_days", 90)
@@ -22,9 +25,9 @@ def talk(*turns, title="", days_ago=0) -> int:
     for question, answer in turns:
         chats.save_turn(question, answer)
     number = chats.current.number
-    moment = (datetime.now() - timedelta(days=days_ago)).isoformat(timespec="seconds")
+    moment = (datetime.now() - timedelta(days=days_ago)).replace(microsecond=0)
     with storage.database() as db:
-        db.execute("UPDATE chats SET title = ?, last_used = ? WHERE number = ?", (title, moment, number))
+        db.execute("UPDATE chats SET title = %s, last_used = %s WHERE number = %s", (title, moment, number))
     chats.start_new()
     return number
 
@@ -52,7 +55,7 @@ def test_a_new_chat_starts_after_30_quiet_minutes():
     def quiet_for(minutes: int) -> None:
         chats.current.last_used = datetime.now().replace(microsecond=0) - timedelta(minutes=minutes)
         with storage.database() as db:
-            db.execute("UPDATE chats SET last_used = ?", (chats.current.last_used.isoformat(),))
+            db.execute("UPDATE chats SET last_used = %s", (chats.current.last_used,))
 
     quiet_for(29)
     chats.check_current()
@@ -112,7 +115,7 @@ def test_several_matches_ask_which_one():
 
     asked = old_chats.find_chat("")  # "do you know about the project we were working on"
     assert asked.needs_answer
-    day = old_chats._day((datetime.now() - timedelta(days=3)).isoformat())
+    day = old_chats._day(datetime.now() - timedelta(days=3))
     assert asked.say == f"I found 2: Homeboy wake word, yesterday; and Goa trip plan, {day}. Which one?"
 
     for answer, chosen in [("the first one", wake), ("the second one", goa), ("two", goa), ("the last one", goa),
@@ -225,8 +228,8 @@ def in_the_browser(number: int | None, question: str, answer: str) -> int:
     chats.save_turn(question, answer)
     typed_in = chats.current.number
     with storage.database() as db:  # a bit later than what was said by voice
-        db.execute("UPDATE chats SET last_used = ? WHERE number = ?",
-                   ((datetime.now() + timedelta(seconds=5)).isoformat(timespec="seconds"), typed_in))
+        db.execute("UPDATE chats SET last_used = %s WHERE number = %s",
+                   ((datetime.now() + timedelta(seconds=5)).replace(microsecond=0), typed_in))
     chats.current = voice
     return typed_in
 
@@ -257,3 +260,70 @@ def test_titles_are_searched_too():
     guitar = talk(("I can't switch from G to C fast enough", "Practice slowly."), title="Guitar chords practice")
     talk(("what is a whale", "A mammal."), title="Whales")
     assert [chat["number"] for chat in chats.find("guitar chords")] == [guitar]
+
+
+# ----- Searching by meaning (with made-up meanings, so without Ollama) -----
+
+HOLIDAY, MUSIC, NOTHING = 0, 1, 2
+
+
+def fake_meanings(monkeypatch):
+    """Texts about a holiday all point one way, music another way, and the rest a third way."""
+    def numbers_for(texts):
+        found = []
+        for text in texts:
+            numbers = np.zeros(768, dtype=np.float32)
+            topic = (HOLIDAY if "goa" in text.lower() or "holiday" in text else
+                     MUSIC if "guitar" in text or "music" in text else NOTHING)
+            numbers[topic] = 1
+            found.append(numbers)
+        return found
+    monkeypatch.setattr(chat_search, "_numbers_for", numbers_for)
+
+
+def test_found_by_meaning_without_a_shared_word(monkeypatch):
+    goa, _ = goa_and_wake_word()
+    fake_meanings(monkeypatch)
+    chat_search.learn_new_messages()
+    assert [chat["number"] for chat in chats.find("holiday thing")] == [goa]
+
+
+def test_nothing_alike_is_not_found(monkeypatch):
+    goa_and_wake_word()
+    fake_meanings(monkeypatch)
+    chat_search.learn_new_messages()
+    assert chats.find("music lessons") == []
+
+
+def test_two_alike_chats_are_both_offered(monkeypatch):
+    first = talk(("goa trip with rahul", "Nice!"), title="Goa with Rahul", days_ago=5)
+    second = talk(("goa trip with my family", "Nice!"), title="Goa with family", days_ago=1)
+    fake_meanings(monkeypatch)
+    chat_search.learn_new_messages()
+    assert {chat["number"] for chat in chats.find("holiday")} == {first, second}
+    assert [chat["number"] for chat in chats.find("goa with rahul")] == [first]  # the words decide
+
+
+def test_a_brand_new_chat_is_found_by_its_words(monkeypatch):
+    fake_meanings(monkeypatch)
+    new = talk(("the tax form for my scooter", "Form 20."), title="Scooter tax form")
+    found = chats.find("scooter tax")  # Homeboy didn't sleep yet, so it has no meaning
+    assert [chat["number"] for chat in found] == [new] and found[0]["sure"]
+
+
+def test_not_sure_asks_first(monkeypatch):
+    goa, _ = goa_and_wake_word()
+    monkeypatch.setattr(chat_search, "best", lambda about, among: ([goa], False))
+    asked = old_chats.find_chat("sunny place")
+    assert asked.needs_answer and asked.say.startswith("I'm not sure. Do you mean Goa trip plan, ")
+    assert old_chats.find_chat("sunny place", answer="no").say == "Okay, never mind."
+    assert old_chats.find_chat("sunny place", answer="yes").facts
+    assert chats.current.number == goa
+
+
+def test_only_new_messages_are_learned(monkeypatch):
+    goa_and_wake_word()
+    fake_meanings(monkeypatch)
+    chat_search.learn_new_messages()
+    monkeypatch.setattr(chat_search, "_numbers_for", lambda texts: pytest.fail("already learned"))
+    chat_search.learn_new_messages()

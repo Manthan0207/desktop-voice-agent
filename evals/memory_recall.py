@@ -8,13 +8,10 @@ touched), then asks the chosen LLM questions:
   - 8 about things it was never told: it must say it doesn't know, not guess.
 Needs the LLM running (Ollama, or your online model). Takes a minute or two.
 """
-import os
-import tempfile
+from homeboy import sandbox  # noqa: F401  (first: use temporary data, not yours)
 
-os.environ["HOMEBOY_DATA_DIR"] = tempfile.mkdtemp(prefix="homeboy-eval-")
-
-from homeboy import llm  # noqa: E402  (after the data folder is set)
-from homeboy.tools import memory  # noqa: E402
+from homeboy import llm
+from homeboy.tools import memory
 
 MEMORIES = [
     "my sister's name is priya", "my dog's name is bruno", "i'm allergic to peanuts",

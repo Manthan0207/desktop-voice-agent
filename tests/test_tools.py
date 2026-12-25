@@ -5,6 +5,7 @@ opened and the volume isn't changed. We only check what WOULD have been done.
 """
 from datetime import datetime, timedelta
 
+import psycopg
 import pytest
 
 from homeboy import router, storage
@@ -388,3 +389,15 @@ def test_your_words_stay_out_of_the_log(caplog, monkeypatch):
         assert "4821" not in caplog.text
     finally:
         storage.save_setting("log_what_you_say", False)
+
+
+def test_a_reminder_is_said_even_if_the_database_is_down(monkeypatch):
+    said = []
+    monkeypatch.setattr(reminders, "on_due", said.append)
+    reminders.set_reminder("remind me in 10 minutes to take the medicine", now=NOW)
+    def broken(gone):
+        raise psycopg.OperationalError("server closed the connection")
+    with monkeypatch.context() as without_database:
+        without_database.setattr(reminders, "_delete", broken)
+        reminders.check_due(NOW + timedelta(minutes=11))
+    assert said == ["Hey, reminder: take the medicine."]

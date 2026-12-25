@@ -7,7 +7,7 @@ from datetime import datetime
 import pytest
 
 import assistant
-from homeboy import chats
+from homeboy import chat_search, chats
 from homeboy.router import Command
 from homeboy.tools import base, reminders
 
@@ -209,6 +209,7 @@ def test_log_files_roll_over_and_old_ones_are_deleted(monkeypatch, tmp_path):
 
 def test_a_found_chat_becomes_the_current_one(monkeypatch):
     # The question that found it, and its answer, belong to the old chat.
+    monkeypatch.setattr(chat_search, "_numbers_for", lambda texts: None)  # no Ollama in the tests
     chats.delete([chat["number"] for chat in chats.all_chats()])
     chats.start_new()
     chats.save_turn("help me plan a trip to goa", "Sure, how many days?")

@@ -17,6 +17,8 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+import psycopg
+
 from homeboy import storage
 from homeboy.tools.base import Result, log, private
 
@@ -234,29 +236,21 @@ on_due = _print_it
 
 # ----- Saving reminders in the database -----
 
-def _open_table(db) -> None:
-    db.execute("""CREATE TABLE IF NOT EXISTS reminders (
-        number INTEGER PRIMARY KEY, due TEXT, kind TEXT, message TEXT,
-        joiner TEXT, length TEXT, made TEXT)""")
-
-
 def _save(reminder: Reminder) -> None:
     """Add a reminder to the database, and note its row number."""
     with storage.database() as db:
-        _open_table(db)
         row = db.execute(
-            "INSERT INTO reminders (due, kind, message, joiner, length, made) VALUES (?, ?, ?, ?, ?, ?)",
-            (reminder.when.isoformat(), reminder.kind, reminder.message, reminder.joiner,
-             reminder.length, reminder.made.isoformat()),
-        )
-    reminder.number = row.lastrowid
+            """INSERT INTO reminders (due, kind, message, joiner, length, made)
+               VALUES (%s, %s, %s, %s, %s, %s) RETURNING number""",
+            (reminder.when, reminder.kind, reminder.message, reminder.joiner, reminder.length, reminder.made),
+        ).fetchone()
+    reminder.number = row["number"]
 
 
 def _delete(gone: list[Reminder]) -> None:
     """Remove reminders from the database (they went off, or were cancelled)."""
     with storage.database() as db:
-        _open_table(db)
-        db.executemany("DELETE FROM reminders WHERE number = ?", [(r.number,) for r in gone])
+        db.execute("DELETE FROM reminders WHERE number = ANY(%s)", ([r.number for r in gone],))
 
 
 def load_saved(now: datetime | None = None) -> None:
@@ -267,11 +261,8 @@ def load_saved(now: datetime | None = None) -> None:
     """
     now = now or datetime.now()
     with storage.database() as db:
-        _open_table(db)
-        rows = db.execute("SELECT due, kind, message, joiner, length, made, number FROM reminders").fetchall()
-    saved = [Reminder(datetime.fromisoformat(due), kind, message, joiner, length,
-                      datetime.fromisoformat(made), number)
-             for due, kind, message, joiner, length, made, number in rows]
+        rows = db.execute('SELECT due AS "when", kind, message, joiner, length, made, number FROM reminders').fetchall()
+    saved = [Reminder(**row) for row in rows]
 
     missed = sorted((r for r in saved if r.when <= now), key=lambda r: r.when)
     with _lock:
@@ -343,7 +334,10 @@ def check_due(now: datetime) -> None:
         for reminder in due:
             _reminders.remove(reminder)
         if due:
-            _delete(due)
+            try:
+                _delete(due)
+            except psycopg.Error as error:  # say it anyway! It may be said again after a restart
+                log.warning("couldn't delete a reminder: %s", type(error).__name__)
 
     for reminder in due:
         if reminder.kind == "timer":
