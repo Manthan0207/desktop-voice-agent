@@ -82,7 +82,7 @@ def list_models(provider: str) -> list[str]:
 
     if provider == "ollama":
         # Ollama's own address for its list (not the OpenAI-style one).
-        reply = requests.get("http://localhost:11434/api/tags", timeout=5)
+        reply = requests.get("http://127.0.0.1:11434/api/tags", timeout=5)
         reply.raise_for_status()
         names = [model["name"] for model in reply.json()["models"]]
         return only_chat_models(names)
@@ -158,7 +158,7 @@ def report_problem(error: Exception) -> str:
 def unload_model(model: str) -> None:
     """Ask Ollama to free the memory of a model we stopped using (about 2 GB)."""
     try:
-        requests.post("http://localhost:11434/api/generate", json={"model": model, "keep_alive": 0}, timeout=5)
+        requests.post("http://127.0.0.1:11434/api/generate", json={"model": model, "keep_alive": 0}, timeout=5)
     except requests.RequestException:
         pass  # Ollama isn't running, so nothing is loaded either
 

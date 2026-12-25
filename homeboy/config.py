@@ -89,9 +89,11 @@ SPEECH_RATE = "+5%"
 # The LLMs Homeboy can use. Ollama runs on your PC; the others run online and need a key.
 #   url:      where its API is (Anthropic doesn't need one, it has its own library)
 #   key_name: the name of its API key in the .env file
+# (127.0.0.1 is this PC. Not "localhost": Windows then tries another way first,
+# and every new connection took 2 seconds longer.)
 PROVIDERS = {
     "ollama": {"label": "Ollama (on your PC, free, private)",
-               "url": "http://localhost:11434/v1", "key_name": ""},
+               "url": "http://127.0.0.1:11434/v1", "key_name": ""},
     "openai": {"label": "OpenAI (ChatGPT models)",
                "url": "https://api.openai.com/v1", "key_name": "OPENAI_API_KEY"},
     "anthropic": {"label": "Anthropic (Claude models)",
