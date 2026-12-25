@@ -602,7 +602,7 @@ questions and answers that belong together. You never manage them by voice.
 | You restart Homeboy within those 30 minutes | It goes on where you were |
 | "do you know about the project we were working on" | Homeboy finds that chat and goes on with it. If several fit, it asks: "I found 2: Goa trip plan, on Tuesday; and Homeboy wake word, yesterday. Which one?" |
 | "what did we decide about the wake word", "which laptop did you suggest me last time" | It answers from that chat, but **you stay in the one you're in**. What it found is kept for your next questions ("and how much was it?") until this chat ends or Homeboy restarts |
-| "what was the hotel you mentioned earlier" | "Earlier" and "before" can mean a minute ago, so it looks in this chat first, then in old ones |
+| "which hotel did you suggest last time" | "Last time", "earlier" or "a few days ago" can be this chat or an old one. It looks in this chat first (also in parts the LLM no longer sees), then in old ones. If both fit, it asks: "In this chat, or in Goa trip plan, on Tuesday?" A clear day ("yesterday") searches only that day |
 | Nothing fits | "I couldn't find a chat about quantum physics." It doesn't make something up |
 
 **What you see and what the LLM gets are kept apart.** A long chat doesn't fit in the

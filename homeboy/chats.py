@@ -80,12 +80,6 @@ def save_turn(question: str, answer: str, tool: str = "") -> None:
                        (current.number, role, text, tool, now))
 
 
-def mentions(about: str) -> bool:
-    """Was this said in the chat you're in now (in the part the LLM still gets)?"""
-    said = " ".join(text for _, text in for_llm()).lower()
-    return all(word in said for word in about.lower().split())
-
-
 def start_new() -> None:
     """The next question starts a new chat."""
     global current
@@ -142,13 +136,15 @@ def find(about: str, first_day: datetime | None = None, last_day: datetime | Non
 
     about: what it was about. "" means every chat that was a real conversation,
            not only commands, the newest first.
-    first_day, last_day: only chats used between these days.
+    first_day, last_day: only chats in which something was said between these days.
     Each chat also says if we're "sure" it's really about that.
     """
     talks = {row["chat"] for row in _rows("SELECT DISTINCT chat FROM messages WHERE tool = ANY(%s)", (TALK,))}
     chats = [chat for chat in all_chats() if chat["number"] in talks]
     if first_day and last_day:
-        chats = [chat for chat in chats if first_day.date() <= chat["last_used"].date() <= last_day.date()]
+        then = {row["chat"] for row in _rows("SELECT DISTINCT chat FROM messages WHERE made::date BETWEEN %s AND %s",
+                                             (first_day.date(), last_day.date()))}
+        chats = [chat for chat in chats if chat["number"] in then]
     if not about.strip():
         return [chat | {"sure": True} for chat in chats]
     by_number = {chat["number"]: chat for chat in chats}

@@ -30,14 +30,24 @@ def find_chat(about: str = "", when: str = "", tell: bool = True, answer: str | 
     """Find an old chat, to answer from it or to go on with it.
 
     about:  what it was about ("goa trip"), or "" for the latest ones.
-    when:   "yesterday", "last week"... or "". "earlier" can also be a minute ago, in this chat.
+    when:   "yesterday", "last week"... or "". "earlier" can be in this chat or an old one: this one goes first.
     tell:   True if they want to know something from it ("what did we decide about..."). You stay in this chat.
             False if they want to go on with it ("do you know about..."). It becomes the current chat.
     answer: what the user said when we asked which one.
     """
     if when == "earlier":
-        if chats.current.messages and chats.mentions(about):
-            return Result()  # it was in this chat, so the LLM already has it
+        if chats.current.messages and _mentions(about, [text for _, text in chats.for_llm()]):
+            old = [chat for chat in chats.find(about) if chat["number"] != chats.current.number]
+            if about and len(old) == 1 and old[0]["sure"]:  # an old chat fits too, so ask
+                if answer is None:
+                    return Result(say=f"In this chat, or in {old[0]['title']}, {_day(old[0]['last_used'])}?",
+                                  needs_answer=True)
+                if _means_old_one(answer, old[0]):
+                    return _open(old[0], about, tell)
+            return Result()  # the LLM still sees that part of this chat, so it can just answer
+        here = chats.current.number
+        if about and here and _mentions(about, [m["text"] for m in chats.messages_of(here)]):
+            return Result(facts=f"From earlier in this chat:\n{chats.notes_about(here, about)}")
         when = ""
     if not about and not when and chats.current.messages:
         return _go_on_with_current()  # "what were we talking about": this chat, right now
@@ -71,6 +81,21 @@ def find_chat(about: str = "", when: str = "", tell: bool = True, answer: str | 
                       needs_answer=True)
     more = f"I found {len(found)}. The latest are: " if len(found) > 3 else f"I found {len(found)}: "
     return Result(say=f"{more}{_listed(names)}. Which one?", needs_answer=True)
+
+
+def _means_old_one(answer: str, chat: dict) -> bool:
+    """The answer to "In this chat, or in Goa trip plan, yesterday?"."""
+    words = set(re.findall(r"\w+", answer.lower()))
+    if words & {"this", "here", "current", "no"}:
+        return False
+    name = set(re.findall(r"\w+", f"{chat['title']} {_day(chat['last_used'])}".lower()))
+    return bool(words & (name | {"old", "older", "other", "earlier", "before", "second", "last"}))
+
+
+def _mentions(about: str, texts: list[str]) -> bool:
+    """Do these texts contain all the words?"""
+    said = " ".join(texts).lower()
+    return all(word in said for word in about.lower().split())
 
 
 def _listed(names: list[str]) -> str:

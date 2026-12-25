@@ -196,16 +196,14 @@ SMALL_WORDS = re.compile(r"\b(?:what|which|when|who|where|how|much|was|were|is|i
 def said_before_rule(text: str) -> Command | None:
     """Something from an earlier chat: "what was the hotel you recommended last week"."""
     said = WE_TALKED.search(text) or (ASKS.search(text) and YOU_SAID.search(text))
-    earlier = EARLIER.search(text)
-    if not said or not earlier:
+    if not said or not EARLIER.search(text):
         return None
     about = text
     for words in (WE_TALKED, YOU_SAID, EARLIER, SAYS_NOTHING, SMALL_WORDS):
         about = words.sub(" ", about)
+    # Only a clear day limits the search. "Last time" can be a minute ago, in this chat, or weeks ago.
     limit = CHAT_WHEN.search(text)
-    when = (limit[1] or "") if limit else ""
-    if earlier[0] in ("before", "earlier"):
-        when = "earlier"  # that can also be a minute ago, in this chat
+    when = (limit[1] if limit else None) or "earlier"
     return Command("chat_find", {"about": " ".join(about.split()), "when": when, "tell": True})
 
 

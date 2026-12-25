@@ -28,6 +28,7 @@ def talk(*turns, title="", days_ago=0) -> int:
     moment = (datetime.now() - timedelta(days=days_ago)).replace(microsecond=0)
     with storage.database() as db:
         db.execute("UPDATE chats SET title = %s, last_used = %s WHERE number = %s", (title, moment, number))
+        db.execute("UPDATE messages SET made = %s WHERE chat = %s", (moment, number))
     chats.start_new()
     return number
 
@@ -131,6 +132,35 @@ def test_earlier_can_mean_this_chat():
     chats.save_turn("a good hotel in goa?", "Sea View.")
     assert old_chats.find_chat("hotel", when="earlier") == base.Result()  # the LLM still has it
     assert "January is best" in old_chats.find_chat("goa trip", when="earlier").facts  # not said here
+
+
+def test_this_chat_or_an_old_one_asks():
+    goa_and_wake_word()
+    chats.start_new()
+    chats.save_turn("i still think about that goa trip", "Oh yes?")
+    asked = old_chats.find_chat("goa trip", when="earlier")
+    assert asked.needs_answer and asked.say.startswith("In this chat, or in Goa trip plan, ")
+    for answer in ("this one", "in this chat", "no", "never mind"):
+        assert old_chats.find_chat("goa trip", when="earlier", answer=answer) == base.Result(), answer
+    for answer in ("the old one", "the goa trip plan", "the earlier one"):
+        assert "January is best" in old_chats.find_chat("goa trip", when="earlier", answer=answer).facts, answer
+
+
+def test_earlier_finds_what_the_llm_no_longer_sees_of_this_chat():
+    chats.start_new()
+    chats.save_turn("a good hotel in goa?", "Sea View.")
+    long_chat(config.MAX_HISTORY + 4)  # pushes the hotel out of what the LLM gets
+    assert "Sea View" not in str(chats.for_llm())
+    facts = old_chats.find_chat("hotel", when="earlier").facts
+    assert "From earlier in this chat" in facts and "Sea View" in facts
+
+
+def test_a_chat_that_went_on_today_is_still_found_with_yesterday():
+    goa, _ = goa_and_wake_word()
+    with storage.database() as db:  # it started yesterday, and its last question is from just now
+        db.execute("UPDATE messages SET made = %s WHERE chat = %s", (datetime.now() - timedelta(days=1), goa))
+        db.execute("UPDATE chats SET last_used = %s WHERE number = %s", (datetime.now(), goa))
+    assert "January is best" in old_chats.find_chat("goa trip", when="yesterday").facts
 
 
 def test_several_matches_ask_which_one():

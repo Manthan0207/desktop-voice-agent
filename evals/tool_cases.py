@@ -346,7 +346,7 @@ CHAT_FRESH = [
 
 # ----- "last time you suggested...": the 3B model missed all of these (0 of 8) -----
 SAID_BEFORE_CASES = [
-    ("which laptop did you suggest me last time", "chat_find", {"about": "laptop", "tell": True}),
+    ("which laptop did you suggest me last time", "chat_find", {"about": "laptop", "when": "earlier", "tell": True}),
     ("we once talked about fixing my bike", "chat_find", {"about": "fixing bike"}),
     ("you gave me a pasta recipe a few days ago, what was it", "chat_find", {"about": "pasta recipe"}),
     ("earlier this week you explained recursion to me, can we go over it again", "chat_find", {"about": "recursion"}),
