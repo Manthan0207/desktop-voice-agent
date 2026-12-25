@@ -6,6 +6,7 @@
     uv run python -m evals.chat_notes ollama qwen2.5:3b wedding      # one chat only
     uv run python -m evals.chat_notes ollama qwen2.5:3b --form       # notes in a form instead (see FORM_PROMPT)
     uv run python -m evals.chat_notes ollama qwen2.5:3b --growth     # do the notes stay within their size?
+    uv run python -m evals.chat_notes ollama qwen2.5:3b --growth --long   # the same, with 24 more questions
 
 Three made-up chats go through the real code (tidy_chats.make_notes), in two rounds,
 so the second notes are made from the first. Then we count:
@@ -17,6 +18,7 @@ Facts the number check left out are shown too: were they really wrong?
 
 --growth puts all three chats into one long chat, in six rounds, with room for only
 WORDS words of notes. The notes may go over a bit, but must not keep growing.
+--long adds 24 questions full of new names, places and dates: ten rounds.
 """
 import re
 import sys
@@ -122,7 +124,7 @@ def main() -> None:
 
     print(f"== {provider} / {model}, {'form' if '--form' in flags else 'paragraph'}")
     if "--growth" in flags:
-        return growth(ask)
+        return growth(ask, long="--long" in flags)
     kept = total = wrong = repeated = 0
     for name in only:
         turns, facts, not_true, said_twice = CHATS[name]
@@ -156,9 +158,19 @@ def facts_in(notes: str) -> list[str]:
     return [piece for piece in re.split(r"[;\n]|(?<=\.)\s+", notes.lower()) if piece.strip()]
 
 
-def growth(ask) -> None:
-    """All three chats in one, in six rounds: the notes must stay about WORDS words."""
+FRIENDS = [("asha", "pune", "3 may"), ("ravi", "surat", "19 june"), ("meera", "kochi", "8 august"),
+           ("imran", "lucknow", "27 march"), ("tara", "shimla", "15 july"), ("vikram", "nagpur", "2 october"),
+           ("neha", "indore", "21 january"), ("arif", "bhopal", "30 april"), ("sana", "goa", "11 november"),
+           ("kabir", "patna", "6 september"), ("riya", "jaipur", "24 december"), ("dev", "agra", "13 february")]
+
+
+def growth(ask, long: bool = False) -> None:
+    """All three chats in one, in rounds of six questions: the notes must stay about WORDS words."""
     turns = [turn for name in CHATS for turn in CHATS[name][0]]
+    if long:  # 24 more questions, each with something new to remember
+        for name, city, day in FRIENDS:
+            turns += [(f"my friend {name} lives in {city}", f"Nice, {city} is a great place."),
+                      (f"{name}'s birthday is on {day}", "I'll keep that in mind.")]
     chats.start_new()
     for start in range(0, len(turns), 6):
         for question, answer in turns[start:start + 6]:

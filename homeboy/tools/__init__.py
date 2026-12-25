@@ -199,12 +199,12 @@ def search_for_llm(query: str):
 
 @tool("chat_find", parse_docstring=True)
 def chat_find_for_llm(about: str):
-    """Look in earlier conversations with the user, when they refer to one that isn't in this chat.
+    """Look up something the user and you said before that you can't see now: earlier in this chat, or in an older one.
 
     Args:
-        about: what that conversation was about, in a few words
+        about: what to look for, in a few words
     """
-    return old_chats.find_chat(about)
+    return old_chats.find_chat(about, when="earlier")  # this chat first, then the older ones
 
 
 LLM_TOOLS = [open_for_llm, youtube_for_llm, media_for_llm, volume_change_for_llm,

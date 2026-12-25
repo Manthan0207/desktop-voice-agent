@@ -163,17 +163,35 @@ def notes_about(number: int, about: str = "") -> str:
     the question best, and how it ended."""
     messages = messages_of(number)
     matching = set(chat_search.best_messages(about, number)) if about else set()
-    # A question without its answer (or the other way round) is no use: take the neighbours too.
-    wanted = set(range(len(messages) - 6, len(messages)))
-    for i, message in enumerate(messages):
-        if message["number"] in matching:
-            wanted |= {i - 1, i, i + 1}
-    lines = [f"{'User' if m['role'] == 'user' else 'Homeboy'}: {m['text']}"
-             for i, m in enumerate(messages) if i in wanted]
+    lines = _with_answers(messages, matching, also=range(len(messages) - 6, len(messages)))
     chat = _rows("SELECT * FROM chats WHERE number = %s", (number,))[0]
     if chat["summary"]:
         lines.insert(0, f"Notes about the first part: {chat['summary']}")
     return "\n".join(lines)
+
+
+def earlier_in_this_chat(about: str) -> str:
+    """What was said about this earlier in the chat you're in: the three questions that fit
+    best, with their answers. Not the newest 10 messages: the LLM has those. "" if nothing fits."""
+    if current.number is None or not about.strip():
+        return ""
+    messages = messages_of(current.number)[:-10]
+    if not messages:
+        return ""
+    matching = set(chat_search.best_messages(about, current.number, before=messages[-1]["number"] + 1,
+                                             least=chat_search.MAYBE))
+    return "\n".join(_with_answers(messages, matching))
+
+
+def _with_answers(messages: list[dict], matching: set[int], also=()) -> list[str]:
+    """The matching messages as lines, each with the one before and after it (a question
+    without its answer is no use), and the messages at the places in `also`."""
+    wanted = set(also)
+    for i, message in enumerate(messages):
+        if message["number"] in matching:
+            wanted |= {i - 1, i, i + 1}
+    return [f"{'User' if m['role'] == 'user' else 'Homeboy'}: {m['text']}"
+            for i, m in enumerate(messages) if i in wanted]
 
 
 def _with_title(chat: dict) -> dict:

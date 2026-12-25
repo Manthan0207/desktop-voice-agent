@@ -7,6 +7,7 @@ import pytest
 from homeboy import chat_search, chats, config, llm, status, storage
 from homeboy import tidy_chats
 from homeboy.tidy_chats import clean_notes, clean_title, tidy_current, tidy_up
+from homeboy import tools
 from homeboy.tools import base, old_chats
 
 
@@ -316,6 +317,31 @@ def test_notes_that_grew_too_long_are_shortened():
     assert len(chats.for_llm()[0][1].split()) == 143  # shorter, and not taken as "forgot too much"
 
 
+def test_the_llm_can_look_back_in_this_chat(monkeypatch):
+    monkeypatch.setattr(chat_search, "_numbers_for", lambda texts: None)  # by words: no Ollama in the tests
+    chats.start_new()
+    chats.save_turn("my camera is a nikon d5600", "Nice camera.")
+    long_chat(24)
+    tidy_current(lambda *prompt: "About: a long chat about questions.", ROOM)  # the notes leave the camera out
+    assert "d5600" not in str(chats.for_llm())
+    facts = old_chats.find_chat("camera", when="earlier").facts  # what chat_find does for the LLM
+    assert "From earlier in this chat" in facts and "nikon d5600" in facts and "Nice camera." in facts
+    assert "From earlier" not in old_chats.find_chat("submarine", when="earlier").facts
+
+
+def test_chat_find_for_the_llm_looks_in_this_chat_first(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(old_chats, "find_chat", lambda about, **details: seen.update(details, about=about))
+    tools.chat_find_for_llm.func("camera")
+    assert seen == {"about": "camera", "when": "earlier"}
+
+
+def test_the_llm_knows_its_notes_leave_things_out():
+    history = [("summary", "About: a Goa trip."), ("user", "which hotel was it")]
+    assert "use chat_find to look it up" in llm.build_messages(history, tools=True)[0].content
+    assert "chat_find" not in llm.build_messages(history)[0].content  # no tools, so no point
+
+
 def test_notes_that_forgot_too_much_are_not_used():
     long_chat(24)
     tidy_up(lambda *prompt: "- The trip to Goa is in January.\n- Rahul has a peanut allergy.", ROOM)
@@ -353,6 +379,8 @@ def test_the_oldest_messages_are_left_out_if_they_dont_fit(monkeypatch):
     ("groq", "fast", {"data": [{"id": "fast", "context_window": 131072}]}, 131072, 32000),  # our maximum
     ("openrouter", "a/new", {"data": []}, 8000, 5600),                                       # it doesn't say
     ("anthropic", "claude-haiku-4-5", None, 200_000, 32000),
+    ("huggingface", "z/glm", {"data": [{"id": "z/glm", "providers": [{"context_length": 1_048_576},  # each provider
+                                                                     {"context_length": 20_000}]}]}, 20_000, 14_000),
 ])
 def test_each_model_has_its_own_limit(monkeypatch, provider, model, answer, window, limit):
     monkeypatch.setattr(llm, "chosen_model", lambda: (provider, model))

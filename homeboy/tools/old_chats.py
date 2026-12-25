@@ -45,9 +45,9 @@ def find_chat(about: str = "", when: str = "", tell: bool = True, answer: str | 
                 if _means_old_one(answer, old[0]):
                     return _open(old[0], about, tell)
             return Result()  # it was said just now, so the LLM can answer by itself
-        here = chats.current.number
-        if about and here and _mentions(about, [m["text"] for m in chats.messages_of(here)]):
-            return Result(facts=f"From earlier in this chat:\n{chats.notes_about(here, about)}")
+        earlier = chats.earlier_in_this_chat(about)  # the LLM may only have notes about that part
+        if earlier:
+            return Result(facts=f"From earlier in this chat:\n{earlier}")
         when = ""
     if not about and not when and chats.current.messages:
         return _go_on_with_current()  # "what were we talking about": this chat, right now

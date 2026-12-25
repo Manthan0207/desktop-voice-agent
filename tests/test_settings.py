@@ -56,7 +56,7 @@ def test_every_online_provider_has_a_key_name():
     for name, settings in config.PROVIDERS.items():
         assert "label" in settings
         if name != "ollama":
-            assert settings["key_name"].endswith("_API_KEY")
+            assert settings["key_name"].endswith(("_API_KEY", "_TOKEN"))  # Hugging Face: HF_TOKEN
         if name not in ("ollama", "anthropic"):
             assert settings["url"].startswith("https://")
 

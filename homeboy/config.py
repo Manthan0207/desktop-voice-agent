@@ -87,6 +87,7 @@ SPEECH_RATE = "+5%"
 # ---------- LLM (the brain) ----------
 
 # The LLMs Homeboy can use. Ollama runs on your PC; the others run online and need a key.
+# (Hugging Face sends each question to one of several companies that run the model.)
 #   url:      where its API is (Anthropic doesn't need one, it has its own library)
 #   key_name: the name of its API key in the .env file
 # (127.0.0.1 is this PC. Not "localhost": Windows then tries another way first,
@@ -102,6 +103,8 @@ PROVIDERS = {
              "url": "https://api.groq.com/openai/v1", "key_name": "GROQ_API_KEY"},
     "openrouter": {"label": "OpenRouter (many models, some free)",
                    "url": "https://openrouter.ai/api/v1", "key_name": "OPENROUTER_API_KEY"},
+    "huggingface": {"label": "Hugging Face (many open models, cheap)",
+                    "url": "https://router.huggingface.co/v1", "key_name": "HF_TOKEN"},
 }
 
 # Which LLM to use, and which of its models. Pick them on the Settings page;

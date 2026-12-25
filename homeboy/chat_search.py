@@ -65,17 +65,23 @@ def _scores(about: str, among: list[int]) -> dict[int, float]:
     return {number: alike.get(number, 0) + WORDS_COUNT * words.get(number, 0) for number in among}
 
 
-def best_messages(about: str, chat: int) -> list[int]:
-    """The three questions in this chat that fit best (each with its answer)."""
+def best_messages(about: str, chat: int, before: int = 2**62, least: float = 0.0) -> list[int]:
+    """The three questions in this chat that fit best (each with its answer).
+
+    before: only messages older than this one.
+    least:  how alike in meaning they must be at least (0 to 1). Below that, only the words count.
+    """
     numbers = _numbers_for([QUESTION.format(about)])
     rows = []
     with storage.database() as db:
         if numbers is not None:
-            rows = db.execute("""SELECT number FROM messages WHERE chat = %s AND meaning IS NOT NULL
-                                 ORDER BY meaning <=> %s LIMIT 3""", (chat, numbers[0])).fetchall()
-        if not rows:  # no model, or this chat is too new: Homeboy learns the meaning while it sleeps
-            rows = db.execute("""SELECT number FROM messages WHERE chat = %s AND words @@ plainto_tsquery('english', %s)
-                                 ORDER BY number DESC LIMIT 3""", (chat, about)).fetchall()
+            rows = db.execute("""SELECT number FROM messages WHERE chat = %s AND number < %s AND meaning IS NOT NULL
+                                 AND 1 - (meaning <=> %s) >= %s ORDER BY meaning <=> %s LIMIT 3""",
+                              (chat, before, numbers[0], least, numbers[0])).fetchall()
+        if not rows:  # no model, or too new: Homeboy learns the meaning while it sleeps
+            rows = db.execute("""SELECT number FROM messages WHERE chat = %s AND number < %s
+                                 AND words @@ plainto_tsquery('english', %s) ORDER BY number DESC LIMIT 3""",
+                              (chat, before, about)).fetchall()
     return [row["number"] for row in rows]
 
 
